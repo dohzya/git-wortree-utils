@@ -56,13 +56,17 @@ export async function getWorktrees(): Promise<WorktreeInfo[]> {
 
   const worktrees: WorktreeInfo[] = [];
   let currentWorktree: Partial<WorktreeInfo> = {};
+  let isBareWorktree = false;
 
   for (const line of lines) {
     if (line.startsWith("worktree ")) {
-      if (currentWorktree.path) {
+      if (currentWorktree.path && !isBareWorktree) {
         worktrees.push(currentWorktree as WorktreeInfo);
       }
       currentWorktree = { path: line.substring(9) };
+      isBareWorktree = false;
+    } else if (line === "bare") {
+      isBareWorktree = true;
     } else if (line.startsWith("branch ")) {
       const branchRef = line.substring(7);
       const branchName = branchRef.replace("refs/heads/", "");
@@ -70,7 +74,7 @@ export async function getWorktrees(): Promise<WorktreeInfo[]> {
     }
   }
 
-  if (currentWorktree.path) {
+  if (currentWorktree.path && !isBareWorktree) {
     worktrees.push(currentWorktree as WorktreeInfo);
   }
 
