@@ -20,7 +20,12 @@ import {
   setConfig,
   type WorktreeInfo,
 } from "./git.ts";
-import { createTab, isWezterm, isWeztermAvailable } from "./wezterm.ts";
+import {
+  closeCurrentTab,
+  createTab,
+  isWezterm,
+  isWeztermAvailable,
+} from "./wezterm.ts";
 import {
   buildEnvVars,
   copyFiles,
@@ -57,13 +62,15 @@ export interface ConvertOptions {
   readonly bare?: boolean;
   readonly configOnly?: boolean;
   readonly project?: string;
+  readonly dryRun?: boolean;
 }
 
-interface CreateOptions {
+export interface CreateOptions {
   readonly from?: string;
   readonly path?: string;
   readonly force?: boolean;
   readonly noWezterm?: boolean;
+  readonly dryRun?: boolean;
 }
 
 interface ListOptions {
@@ -75,9 +82,10 @@ interface OpenOptions {
   readonly noWezterm?: boolean;
 }
 
-interface RemoveOptions {
+export interface RemoveOptions {
   readonly force?: boolean;
   readonly keepBranch?: boolean;
+  readonly dryRun?: boolean;
 }
 
 interface RunOptions {
@@ -127,7 +135,10 @@ async function executeHook(
   await executeWithEnv(hook, env, cwd);
 }
 
-async function calculateWorktreePath(branch: string, repoInfo: RepoInfo): Promise<string> {
+async function calculateWorktreePath(
+  branch: string,
+  repoInfo: RepoInfo,
+): Promise<string> {
   const currentPath = await getCurrentWorktreePath();
   const relativePath = relative(currentPath, repoInfo.root);
   return join(relativePath || "../", branch);
@@ -193,8 +204,42 @@ export async function convert(options: ConvertOptions = {}): Promise<void> {
     throw new Error("Not in a git repository");
   }
 
-  const { bare = false, configOnly = false, project } = options;
+  const { bare = false, configOnly = false, project, dryRun = false } = options;
   const repoInfo = await detectRepo();
+  const _logger = getLogger();
+
+  if (dryRun) {
+    console.log("🔍 DRY RUN - What would be done:");
+    console.log("");
+
+    if (configOnly) {
+      console.log("📝 Would add git-worktree-utils configuration:");
+      console.log(
+        `   - worktree-utils.project.name: "${
+          project || getProjectName(repoInfo)
+        }"`,
+      );
+      console.log(`   - worktree-utils.wezterm.enabled: "true"`);
+      console.log("");
+      console.log("✅ No repository structure changes would be made");
+    } else if (bare) {
+      console.log("❌ Bare conversion is not yet implemented");
+    } else {
+      console.log("📝 Would add git-worktree-utils configuration:");
+      console.log(
+        `   - worktree-utils.project.name: "${
+          project || getProjectName(repoInfo)
+        }"`,
+      );
+      console.log(`   - worktree-utils.wezterm.enabled: "true"`);
+      console.log("");
+      console.log("✅ No repository structure changes would be made");
+    }
+
+    console.log("");
+    console.log("💡 Run without --dry-run to apply these changes");
+    return;
+  }
 
   if (configOnly) {
     // Only add git-worktree-utils configuration without changing repository structure
@@ -231,7 +276,8 @@ export async function create(
   options: CreateOptions = {},
 ): Promise<void> {
   const logger = getLogger();
-  const { from, path, force = false, noWezterm = false } = options;
+  const { from, path, force = false, noWezterm = false, dryRun = false } =
+    options;
 
   logger.debug(`Creating worktree for branch: ${branch}`);
   logger.debug(`Options: ${JSON.stringify(options, null, 2)}`);
@@ -260,6 +306,40 @@ export async function create(
   let worktreePath = path;
   if (!worktreePath) {
     worktreePath = await calculateWorktreePath(branch, repoInfo);
+  }
+
+  if (dryRun) {
+    console.log("🔍 DRY RUN - What would be done:");
+    console.log("");
+    console.log(`📝 Would create worktree for branch: ${branch}`);
+    console.log(`   - From branch: ${baseBranch}`);
+    console.log(`   - Worktree path: ${worktreePath}`);
+    console.log(`   - Force: ${force ? "Yes" : "No"}`);
+    console.log(
+      `   - Wezterm integration: ${noWezterm ? "Disabled" : "Enabled"}`,
+    );
+
+    if (remoteExists) {
+      console.log(`   - Source: origin/${branch} (remote branch exists)`);
+    } else {
+      console.log(`   - Source: ${baseBranch} (new branch)`);
+    }
+
+    if (config.filesToCopy.length > 0) {
+      console.log(`   - Files to copy: ${config.filesToCopy.join(", ")}`);
+    }
+
+    if (config.hooks["before-create"]) {
+      console.log(`   - Before-create hook: ${config.hooks["before-create"]}`);
+    }
+
+    if (config.hooks["after-create"]) {
+      console.log(`   - After-create hook: ${config.hooks["after-create"]}`);
+    }
+
+    console.log("");
+    console.log("💡 Run without --dry-run to create the worktree");
+    return;
   }
   const currentPath = await getCurrentWorktreePath();
   const beforeCreateEnv = buildEnvVars({
@@ -407,23 +487,50 @@ export async function open(
 }
 
 export async function remove(
-  branch: string,
+  branch: string | undefined,
   options: RemoveOptions = {},
 ): Promise<void> {
-  const { force = false, keepBranch = false } = options;
+  const { force = false, keepBranch = false, dryRun = false } = options;
 
   const repoInfo = await detectRepo();
   const config = await loadConfig(repoInfo);
 
+  let targetBranch = branch;
+  if (!targetBranch) {
+    // No branch specified, use current worktree
+    const currentBranch = await getCurrentBranch();
+    if (!currentBranch) {
+      throw new Error("Not in a git repository or no current branch");
+    }
+    targetBranch = currentBranch;
+  }
+
   const worktrees = await getWorktrees();
-  const worktree = worktrees.find((wt) => wt.branch === branch);
+  const worktree = worktrees.find((wt) => wt.branch === targetBranch);
 
   if (!worktree) {
-    throw new Error(`Worktree for branch ${branch} not found`);
+    throw new Error(`Worktree for branch ${targetBranch} not found`);
   }
 
   if (worktree.isMain) {
     throw new Error("Cannot remove main worktree");
+  }
+
+  if (dryRun) {
+    console.log("🔍 DRY RUN - What would be done:");
+    console.log("");
+    console.log(`🗑️  Would remove worktree for branch: ${targetBranch}`);
+    console.log(`   - Worktree path: ${worktree.path}`);
+    console.log(`   - Force: ${force ? "Yes" : "No"}`);
+    console.log(`   - Keep branch: ${keepBranch ? "Yes" : "No"}`);
+
+    if (config.hooks["before-remove"]) {
+      console.log(`   - Before-remove hook: ${config.hooks["before-remove"]}`);
+    }
+
+    console.log("");
+    console.log("💡 Run without --dry-run to remove the worktree");
+    return;
   }
 
   const beforeRemoveEnv = buildEnvVars({
@@ -443,7 +550,19 @@ export async function remove(
 
   await removeWorktree(worktree.path, { force, keepBranch });
 
-  console.log(`Removed worktree ${branch}`);
+  console.log(`Removed worktree ${targetBranch}`);
+
+  // Check if we're in the worktree that was just removed
+  const currentPath = await getCurrentWorktreePath();
+  const shouldCloseTab = currentPath === worktree.path;
+
+  if (
+    shouldCloseTab && config.weztermEnabled && isWezterm() &&
+    await isWeztermAvailable()
+  ) {
+    // Close the current tab as the last action (kills the process)
+    await closeCurrentTab();
+  }
 }
 
 export async function run(

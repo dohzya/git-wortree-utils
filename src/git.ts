@@ -199,10 +199,30 @@ export async function detectRepo(): Promise<RepoInfo> {
   let root: string;
   let mainPath: string;
 
+  // Check if we're in a worktree of a bare repository
+  const isWorktreeOfBare = gitDir.includes("/worktrees/");
+  logger.debug(`Is worktree of bare: ${isWorktreeOfBare}`);
+
   if (isBare) {
     root = dirname(gitDir);
     mainPath = join(root, "main");
+
+    // Check if we're in the bare.git directory instead of a worktree
+    const currentPath = await getCurrentWorktreePath();
+    if (currentPath === gitDir || currentPath.endsWith("/bare.git")) {
+      throw new Error(
+        "Cannot run worktree commands from bare.git directory. " +
+          "Please run from a worktree (e.g., cd ../main)",
+      );
+    }
+  } else if (isWorktreeOfBare) {
+    // We're in a worktree of a bare repository
+    // Extract the bare repo path from the git dir
+    const bareRepoPath = gitDir.replace(/\/worktrees\/[^/]+$/, "");
+    root = dirname(bareRepoPath);
+    mainPath = join(root, "main");
   } else {
+    // Regular non-bare repository
     root = dirname(workTreeRoot);
     mainPath = workTreeRoot;
   }

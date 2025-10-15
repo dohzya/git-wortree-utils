@@ -36,3 +36,11 @@ export async function isWeztermAvailable(): Promise<boolean> {
     return false;
   }
 }
+
+export async function closeCurrentTab(): Promise<void> {
+  if (!isWezterm()) {
+    throw new Error("Not running in Wezterm terminal");
+  }
+
+  await $`wezterm cli kill-pane`;
+}

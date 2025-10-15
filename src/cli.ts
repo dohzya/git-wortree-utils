@@ -7,13 +7,15 @@ import { ConsoleHandler } from "@std/log/console-handler";
 import {
   clone,
   convert,
+  type ConvertOptions as _ConvertOptions,
   create,
+  type CreateOptions as _CreateOptions,
   init,
   list,
   open,
   remove,
+  type RemoveOptions as _RemoveOptions,
   run,
-  type ConvertOptions,
 } from "./core.ts";
 
 interface GlobalOptions {
@@ -43,6 +45,7 @@ interface ConvertCommand {
   readonly bare?: boolean;
   readonly configOnly?: boolean;
   readonly project?: string;
+  readonly dryRun?: boolean;
 }
 
 interface CreateCommand {
@@ -52,6 +55,7 @@ interface CreateCommand {
   readonly path?: string;
   readonly force?: boolean;
   readonly noWezterm?: boolean;
+  readonly dryRun?: boolean;
 }
 
 interface ListCommand {
@@ -68,9 +72,10 @@ interface OpenCommand {
 
 interface RemoveCommand {
   readonly command: "remove";
-  readonly branch: string;
+  readonly branch?: string;
   readonly force?: boolean;
   readonly keepBranch?: boolean;
+  readonly dryRun?: boolean;
 }
 
 interface RunCommand {
@@ -90,6 +95,36 @@ type Command =
   | RunCommand;
 
 const VERSION = "0.1.0";
+
+function validateUnknownOptions(
+  args: string[],
+  knownOptions: string[],
+  commandName: string,
+): void {
+  const unknownOptions: string[] = [];
+
+  for (const arg of args) {
+    if (arg.startsWith("--")) {
+      const optionName = arg.substring(2);
+      if (!knownOptions.includes(optionName)) {
+        unknownOptions.push(arg);
+      }
+    } else if (arg.startsWith("-") && arg.length > 1) {
+      const shortOption = arg.substring(1);
+      if (!knownOptions.includes(shortOption)) {
+        unknownOptions.push(arg);
+      }
+    }
+  }
+
+  if (unknownOptions.length > 0) {
+    throw new Error(
+      `Unknown option${
+        unknownOptions.length > 1 ? "s" : ""
+      } for ${commandName}: ${unknownOptions.join(", ")}`,
+    );
+  }
+}
 
 function showHelp(): void {
   console.log(`
@@ -130,7 +165,7 @@ COMMANDS:
         --no-wezterm            Disable Wezterm integration
         -h, --help               Show help
 
-    remove <branch>              Remove a worktree
+    remove [branch]              Remove a worktree (current worktree if no branch specified)
         -f, --force              Force removal
         -k, --keep-branch        Keep the branch
         -h, --help               Show help
@@ -235,9 +270,9 @@ EXAMPLES:
 
     case "convert": {
       const parsed = parseArgs(commandArgs, {
-        boolean: ["bare", "help", "configOnly"],
+        boolean: ["bare", "help", "configOnly", "dryRun"],
         string: ["name"],
-        alias: { bare: "b", configOnly: "config-only" },
+        alias: { bare: "b", configOnly: "config-only", dryRun: "dry-run" },
       });
 
       if (parsed.help) {
@@ -250,6 +285,7 @@ OPTIONS:
     -b, --bare               Convert to bare repository
     --config-only            Only add git-worktree-utils configuration
     --name <name>            Set project name
+    --dry-run                Show what would be done without doing it
     -h, --help               Show help
 
 EXAMPLES:
@@ -257,6 +293,7 @@ EXAMPLES:
     git-worktree-utils convert --bare
     git-worktree-utils convert --config-only
     git-worktree-utils convert --name "my-awesome-project"
+    git-worktree-utils convert --dry-run
 `);
         return null;
       }
@@ -266,6 +303,7 @@ EXAMPLES:
         bare: parsed.bare,
         configOnly: parsed.configOnly,
         project: parsed.name,
+        dryRun: parsed.dryRun,
       };
     }
 
@@ -275,10 +313,17 @@ EXAMPLES:
       }
 
       const parsed = parseArgs(commandArgs, {
-        boolean: ["force", "help", "no-wezterm"],
+        boolean: ["force", "help", "no-wezterm", "dryRun"],
         string: ["from", "path"],
-        alias: { force: "f" },
+        alias: { force: "f", dryRun: "dry-run" },
       });
+
+      // Validate create command options
+      validateUnknownOptions(
+        commandArgs,
+        ["force", "f", "help", "h", "no-wezterm", "dry-run", "from", "path"],
+        "create",
+      );
 
       if (parsed.help) {
         console.log(`
@@ -291,12 +336,14 @@ OPTIONS:
     --path <path>            Custom path for worktree
     -f, --force              Force creation
     --no-wezterm            Disable Wezterm integration
+    --dry-run                Show what would be done without doing it
     -h, --help               Show help
 
 EXAMPLES:
     git-worktree-utils create feature/new-feature
     git-worktree-utils create feature/new-feature --from main
     git-worktree-utils create feature/new-feature --path ../custom-path
+    git-worktree-utils create feature/new-feature --dry-run
 `);
         return null;
       }
@@ -308,6 +355,7 @@ EXAMPLES:
         path: parsed.path,
         force: parsed.force,
         noWezterm: parsed["no-wezterm"],
+        dryRun: parsed.dryRun,
       };
     }
 
@@ -316,6 +364,13 @@ EXAMPLES:
         boolean: ["json", "help"],
         alias: { json: "j" },
       });
+
+      // Validate list command options
+      validateUnknownOptions(
+        commandArgs,
+        ["json", "j", "help", "h"],
+        "list",
+      );
 
       if (parsed.help) {
         console.log(`
@@ -347,6 +402,13 @@ EXAMPLES:
         alias: { create: "c" },
       });
 
+      // Validate open command options
+      validateUnknownOptions(
+        commandArgs,
+        ["create", "c", "help", "h", "no-wezterm", "branch"],
+        "open",
+      );
+
       if (parsed.help) {
         console.log(`
 open [branch]
@@ -374,38 +436,45 @@ EXAMPLES:
     }
 
     case "remove": {
-      if (commandArgs.length === 0) {
-        throw new Error("remove requires a branch name");
-      }
-
       const parsed = parseArgs(commandArgs, {
-        boolean: ["force", "keep-branch", "help"],
-        alias: { force: "f", "keep-branch": "k" },
+        boolean: ["force", "keep-branch", "help", "dryRun"],
+        alias: { force: "f", "keep-branch": "k", dryRun: "dry-run" },
       });
+
+      // Validate remove command options
+      validateUnknownOptions(
+        commandArgs,
+        ["force", "f", "keep-branch", "k", "help", "h", "dry-run"],
+        "remove",
+      );
 
       if (parsed.help) {
         console.log(`
-remove <branch>
+remove [branch]
 
-Remove a worktree.
+Remove a worktree. If no branch is specified, removes the current worktree.
 
 OPTIONS:
     -f, --force              Force removal
     -k, --keep-branch        Keep the branch
+    --dry-run                Show what would be done without doing it
     -h, --help               Show help
 
 EXAMPLES:
+    git-worktree-utils remove                    # Remove current worktree
     git-worktree-utils remove feature/new-feature
     git-worktree-utils remove feature/new-feature --force
+    git-worktree-utils remove feature/new-feature --dry-run
 `);
         return null;
       }
 
       return {
         command: "remove",
-        branch: parsed._[0] as string,
+        branch: parsed._[0] as string | undefined,
         force: parsed.force,
         keepBranch: parsed["keep-branch"],
+        dryRun: parsed.dryRun,
       };
     }
 
@@ -471,7 +540,12 @@ async function executeCommand(
       });
       break;
     case "convert":
-      await convert({ bare: command.bare, configOnly: command.configOnly, project: command.project });
+      await convert({
+        bare: command.bare,
+        configOnly: command.configOnly,
+        project: command.project,
+        dryRun: command.dryRun,
+      });
       break;
     case "create":
       await create(command.branch, {
@@ -479,6 +553,7 @@ async function executeCommand(
         path: command.path,
         force: command.force,
         noWezterm: command.noWezterm,
+        dryRun: command.dryRun,
       });
       break;
     case "list":
@@ -499,6 +574,7 @@ async function executeCommand(
       await remove(command.branch, {
         force: command.force,
         keepBranch: command.keepBranch,
+        dryRun: command.dryRun,
       });
       break;
     case "run":
@@ -551,6 +627,15 @@ export async function main(): Promise<void> {
       boolean: ["help", "version", "verbose", "debug", "no-wezterm"],
       alias: { help: "h", version: "V", verbose: "v" },
     });
+
+    // Validate global options
+    if (globalArgs.length > 0) {
+      validateUnknownOptions(
+        globalArgs,
+        ["help", "h", "version", "V", "verbose", "v", "debug", "no-wezterm"],
+        "global options",
+      );
+    }
 
     const globalOptions: GlobalOptions = {
       help: globalParsed.help,
