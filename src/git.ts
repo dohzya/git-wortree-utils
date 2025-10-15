@@ -1,0 +1,262 @@
+// Copyright 2024 git-worktree-utils authors. All rights reserved. MIT license.
+
+import { $ } from "dax";
+import { basename, dirname, join } from "@std/path";
+import { getLogger } from "@std/log";
+
+export interface WorktreeInfo {
+  path: string;
+  branch: string;
+  isMain: boolean;
+}
+
+export interface RepoInfo {
+  readonly root: string;
+  readonly mainPath: string;
+  readonly isBare: boolean;
+  readonly mainBranch: string;
+}
+
+interface GetConfigOptions {
+  readonly defaultValue?: string;
+}
+
+interface CreateWorktreeOptions {
+  readonly from?: string;
+  readonly path?: string;
+  readonly force?: boolean;
+}
+
+interface RemoveWorktreeOptions {
+  readonly force?: boolean;
+  readonly keepBranch?: boolean;
+}
+
+export async function getConfig(
+  key: string,
+  options: GetConfigOptions = {},
+): Promise<string | undefined> {
+  try {
+    const result = await $`git config --get ${key}`.quiet();
+    return result.stdout.trim() || options.defaultValue;
+  } catch {
+    return options.defaultValue;
+  }
+}
+
+export async function setConfig(key: string, value: string): Promise<void> {
+  await $`git config ${key} ${value}`;
+}
+
+export async function getWorktrees(): Promise<WorktreeInfo[]> {
+  const logger = getLogger();
+  const result = await $`git worktree list --porcelain`.quiet();
+  const lines = result.stdout.trim().split("\n");
+  logger.debug(`Git worktree list output: ${result.stdout}`);
+
+  const worktrees: WorktreeInfo[] = [];
+  let currentWorktree: Partial<WorktreeInfo> = {};
+
+  for (const line of lines) {
+    if (line.startsWith("worktree ")) {
+      if (currentWorktree.path) {
+        worktrees.push(currentWorktree as WorktreeInfo);
+      }
+      currentWorktree = { path: line.substring(9) };
+    } else if (line.startsWith("branch ")) {
+      const branchRef = line.substring(7);
+      const branchName = branchRef.replace("refs/heads/", "");
+      currentWorktree.branch = branchName;
+    }
+  }
+
+  if (currentWorktree.path) {
+    worktrees.push(currentWorktree as WorktreeInfo);
+  }
+
+  const repoInfo = await detectRepo();
+  for (const worktree of worktrees) {
+    worktree.isMain = worktree.path === repoInfo.mainPath;
+  }
+
+  logger.debug(`Parsed worktrees: ${JSON.stringify(worktrees, null, 2)}`);
+
+  return worktrees;
+}
+
+export async function createWorktree(
+  branch: string,
+  options: CreateWorktreeOptions = {},
+): Promise<string> {
+  const logger = getLogger();
+  const args = ["worktree", "add"];
+
+  if (options.force) {
+    args.push("--force");
+  }
+
+  if (options.path) {
+    args.push(options.path);
+  }
+
+  if (options.from) {
+    args.push("-b", branch, options.from);
+  } else {
+    args.push(branch);
+  }
+
+  logger.debug(`Executing: git ${args.join(" ")}`);
+
+  try {
+    const result = await $`git ${args}`.quiet();
+    logger.debug(`Git output: ${result.stdout.trim()}`);
+    return result.stdout.trim();
+  } catch (error) {
+    logger.error(`Git command failed: ${error}`);
+    logger.error(`Command: git ${args.join(" ")}`);
+    throw error;
+  }
+}
+
+export async function removeWorktree(
+  path: string,
+  options: RemoveWorktreeOptions = {},
+): Promise<void> {
+  const args = ["worktree", "remove"];
+
+  if (options.force) {
+    args.push("--force");
+  }
+
+  args.push(path);
+
+  await $`git ${args}`;
+
+  if (!options.keepBranch) {
+    try {
+      const branchName = basename(path);
+      await $`git branch -D ${branchName}`.quiet();
+    } catch {
+      // Branch might not exist or be protected, ignore
+    }
+  }
+}
+
+export async function getCurrentBranch(): Promise<string | undefined> {
+  try {
+    const result = await $`git branch --show-current`.quiet();
+    return result.stdout.trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function getBranchUpstream(
+  branch: string,
+): Promise<string | undefined> {
+  try {
+    const result = await $`git rev-parse --abbrev-ref ${branch}@{upstream}`
+      .quiet();
+    return result.stdout.trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function branchExists(branch: string): Promise<boolean> {
+  try {
+    await $`git show-ref --verify --quiet refs/heads/${branch}`;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function remoteBranchExists(branch: string): Promise<boolean> {
+  try {
+    await $`git show-ref --verify --quiet refs/remotes/origin/${branch}`;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function detectRepo(): Promise<RepoInfo> {
+  const logger = getLogger();
+
+  const gitDirResult = await $`git rev-parse --git-dir`.quiet();
+  const gitDir = gitDirResult.stdout.trim();
+  logger.debug(`Git dir: ${gitDir}`);
+
+  const workTreeResult = await $`git rev-parse --show-toplevel`.quiet();
+  const workTreeRoot = workTreeResult.stdout.trim();
+  logger.debug(`Work tree root: ${workTreeRoot}`);
+
+  const isBareResult = await $`git rev-parse --is-bare-repository`.quiet();
+  const isBare = isBareResult.stdout.trim() === "true";
+  logger.debug(`Is bare: ${isBare}`);
+
+  let root: string;
+  let mainPath: string;
+
+  if (isBare) {
+    root = dirname(gitDir);
+    mainPath = join(root, "main");
+  } else {
+    root = dirname(workTreeRoot);
+    mainPath = workTreeRoot;
+  }
+
+  logger.debug(`Root: ${root}, Main path: ${mainPath}`);
+
+  const mainBranch =
+    await getConfig("init.defaultBranch", { defaultValue: "main" }) || "main";
+
+  return {
+    root,
+    mainPath,
+    isBare,
+    mainBranch,
+  };
+}
+
+export async function getCurrentWorktreePath(): Promise<string> {
+  const result = await $`pwd`.quiet();
+  return result.stdout.trim();
+}
+
+export async function isGitRepo(): Promise<boolean> {
+  try {
+    await $`git rev-parse --git-dir`.quiet();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function initRepo(path: string, bare = false): Promise<void> {
+  const args = ["init"];
+  if (bare) {
+    args.push("--bare");
+  }
+  args.push(path);
+
+  await $`git ${args}`;
+}
+
+export async function cloneRepo(
+  url: string,
+  path?: string,
+  bare = false,
+): Promise<void> {
+  const args = ["clone"];
+  if (bare) {
+    args.push("--bare");
+  }
+  args.push(url);
+  if (path) {
+    args.push(path);
+  }
+
+  await $`git ${args}`;
+}
