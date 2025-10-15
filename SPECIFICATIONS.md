@@ -84,12 +84,6 @@ git config worktree-utils.hook.before-remove "echo 'Before remove...'"
 # Wezterm integration
 git config worktree-utils.wezterm.enabled "true"
 
-# Base path for worktrees (default: ../)
-git config worktree-utils.worktree.base-path "../worktrees"
-
-# Bare mode (true/false)
-git config worktree-utils.repo.bare "true"
-
 # Note: for the main branch, we use native git config
 git config init.defaultBranch "main"
 ```

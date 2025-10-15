@@ -13,6 +13,7 @@ import {
   open,
   remove,
   run,
+  type ConvertOptions,
 } from "./core.ts";
 
 interface GlobalOptions {
@@ -41,6 +42,7 @@ interface ConvertCommand {
   readonly command: "convert";
   readonly bare?: boolean;
   readonly configOnly?: boolean;
+  readonly project?: string;
 }
 
 interface CreateCommand {
@@ -234,6 +236,7 @@ EXAMPLES:
     case "convert": {
       const parsed = parseArgs(commandArgs, {
         boolean: ["bare", "help", "configOnly"],
+        string: ["name"],
         alias: { bare: "b", configOnly: "config-only" },
       });
 
@@ -246,12 +249,14 @@ Convert existing repository.
 OPTIONS:
     -b, --bare               Convert to bare repository
     --config-only            Only add git-worktree-utils configuration
+    --name <name>            Set project name
     -h, --help               Show help
 
 EXAMPLES:
     git-worktree-utils convert
     git-worktree-utils convert --bare
     git-worktree-utils convert --config-only
+    git-worktree-utils convert --name "my-awesome-project"
 `);
         return null;
       }
@@ -260,6 +265,7 @@ EXAMPLES:
         command: "convert",
         bare: parsed.bare,
         configOnly: parsed.configOnly,
+        project: parsed.name,
       };
     }
 
@@ -465,7 +471,7 @@ async function executeCommand(
       });
       break;
     case "convert":
-      await convert({ bare: command.bare, configOnly: command.configOnly });
+      await convert({ bare: command.bare, configOnly: command.configOnly, project: command.project });
       break;
     case "create":
       await create(command.branch, {

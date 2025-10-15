@@ -1,6 +1,6 @@
 // Copyright 2024 git-worktree-utils authors. All rights reserved. MIT license.
 
-import { join } from "@std/path";
+import { join, relative } from "@std/path";
 import { getLogger } from "@std/log";
 import { $ } from "dax";
 import {
@@ -39,8 +39,6 @@ export interface Config {
     readonly "before-remove"?: string;
   };
   readonly weztermEnabled: boolean;
-  readonly worktreeBasePath: string;
-  readonly isBare: boolean;
   readonly mainBranch: string;
 }
 
@@ -55,9 +53,10 @@ interface InitOptions {
   readonly project?: string;
 }
 
-interface ConvertOptions {
+export interface ConvertOptions {
   readonly bare?: boolean;
   readonly configOnly?: boolean;
+  readonly project?: string;
 }
 
 interface CreateOptions {
@@ -104,13 +103,6 @@ export async function loadConfig(repoInfo: RepoInfo): Promise<Config> {
   const weztermEnabled = (await getConfig("worktree-utils.wezterm.enabled", {
     defaultValue: "true",
   })) === "true";
-  const worktreeBasePath =
-    await getConfig("worktree-utils.worktree.base-path", {
-      defaultValue: "../",
-    }) || "../";
-  const isBare =
-    (await getConfig("worktree-utils.repo.bare", { defaultValue: "false" })) ===
-      "true";
   const mainBranch =
     await getConfig("init.defaultBranch", { defaultValue: "main" }) || "main";
 
@@ -119,8 +111,6 @@ export async function loadConfig(repoInfo: RepoInfo): Promise<Config> {
     filesToCopy,
     hooks,
     weztermEnabled,
-    worktreeBasePath,
-    isBare,
     mainBranch,
   };
 }
@@ -135,6 +125,12 @@ async function executeHook(
 
   console.log(`Executing ${hookName} hook...`);
   await executeWithEnv(hook, env, cwd);
+}
+
+async function calculateWorktreePath(branch: string, repoInfo: RepoInfo): Promise<string> {
+  const currentPath = await getCurrentWorktreePath();
+  const relativePath = relative(currentPath, repoInfo.root);
+  return join(relativePath || "../", branch);
 }
 
 export async function clone(
@@ -197,12 +193,12 @@ export async function convert(options: ConvertOptions = {}): Promise<void> {
     throw new Error("Not in a git repository");
   }
 
-  const { bare = false, configOnly = false } = options;
+  const { bare = false, configOnly = false, project } = options;
   const repoInfo = await detectRepo();
 
   if (configOnly) {
     // Only add git-worktree-utils configuration without changing repository structure
-    await setupConfig(repoInfo, bare);
+    await setupConfig(repoInfo, bare, project);
     console.log(
       "Added git-worktree-utils configuration to existing repository",
     );
@@ -213,12 +209,12 @@ export async function convert(options: ConvertOptions = {}): Promise<void> {
     throw new Error("Bare conversion not yet implemented");
   }
 
-  await setupConfig(repoInfo, bare);
+  await setupConfig(repoInfo, bare, project);
 }
 
 async function setupConfig(
   repoInfo: RepoInfo,
-  isBare: boolean,
+  _isBare: boolean,
   projectName?: string,
 ): Promise<void> {
   const logger = getLogger();
@@ -226,10 +222,8 @@ async function setupConfig(
 
   logger.debug(`Setting up config, project name: ${finalProjectName}`);
 
-  await setConfig("worktree-utils.repo.bare", isBare.toString());
   await setConfig("worktree-utils.project.name", finalProjectName);
   await setConfig("worktree-utils.wezterm.enabled", "true");
-  await setConfig("worktree-utils.worktree.base-path", "../");
 }
 
 export async function create(
@@ -265,8 +259,7 @@ export async function create(
 
   let worktreePath = path;
   if (!worktreePath) {
-    const basePath = config.worktreeBasePath;
-    worktreePath = join(basePath, branch);
+    worktreePath = await calculateWorktreePath(branch, repoInfo);
   }
   const currentPath = await getCurrentWorktreePath();
   const beforeCreateEnv = buildEnvVars({
