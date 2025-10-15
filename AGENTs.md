@@ -116,9 +116,17 @@ export function create(
 **Important**: All commands must be run from the project root directory
 (`/path/to/git-worktree-utils/main/`)
 
+**Use the finalization task**: `deno task finalization`
+
+Run this task as soon as you think you have completed your work, not just before
+committing.
+
+This task automatically runs:
+
 1. **Format code**: `deno fmt .`
 2. **Check linting**: `deno lint --permit-no-files`
-3. **Compile**: `deno task compile` (creates the final binary)
+3. **Type check**: `deno check mod.ts`
+4. **Compile**: `deno task compile` (creates the final binary)
 
 ### Example Development Session
 
@@ -126,8 +134,6 @@ export function create(
 # Test during development (from project root)
 deno run --allow-run --allow-read --allow-write --allow-env mod.ts --debug convert --config-only
 
-# Before committing (from project root)
-deno fmt .
-deno lint --permit-no-files
-deno task compile
+# When you think you're done (from project root)
+deno task finalization
 ```

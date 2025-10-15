@@ -5,7 +5,8 @@
   "tasks": {
     "compile": "deno compile --allow-run --allow-read --allow-write --allow-env -o git-worktree-utils mod.ts",
     "dev": "deno run --allow-run --allow-read --allow-write --allow-env mod.ts",
-    "test": "deno test --allow-run --allow-read --allow-write --allow-env"
+    "test": "deno test --allow-run --allow-read --allow-write --allow-env",
+    "finalization": "deno fmt . && deno lint --permit-no-files && deno check mod.ts && deno task compile"
   },
   "imports": {
     "@std/cli": "jsr:@std/cli@^1.0.0",
