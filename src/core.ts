@@ -2,10 +2,10 @@
 
 import { join, relative } from "@std/path";
 import { getLogger } from "@std/log";
-import { $ } from "dax";
 import {
   branchExists,
   cloneRepo,
+  createInitialCommit,
   createWorktree,
   detectRepo,
   getConfig,
@@ -18,6 +18,7 @@ import {
   removeWorktree,
   type RepoInfo,
   setConfig,
+  setConfigWithGitDir,
   type WorktreeInfo,
 } from "./git.ts";
 import {
@@ -175,14 +176,18 @@ export async function init(options: InitOptions = {}): Promise<void> {
     logger.debug(`Creating bare repo at: ${barePath}`);
     await initRepo(barePath, true);
 
-    await $`git --git-dir=${barePath} config user.name "Git Worktree Utils"`;
-    await $`git --git-dir=${barePath} config user.email "git-worktree-utils@localhost"`;
+    await setConfigWithGitDir(barePath, "user.name", "Git Worktree Utils");
+    await setConfigWithGitDir(
+      barePath,
+      "user.email",
+      "git-worktree-utils@localhost",
+    );
 
     logger.debug(`Creating main worktree at: ${mainPath}`);
-    await $`git --git-dir=${barePath} worktree add ${mainPath}`;
+    await createWorktree("main", { path: mainPath });
 
     logger.debug(`Creating initial commit in worktree`);
-    await $`cd ${mainPath} && git commit --allow-empty -m "Initial commit"`;
+    await createInitialCommit(mainPath);
 
     Deno.chdir(mainPath);
   } else {

@@ -284,3 +284,15 @@ export async function cloneRepo(
 
   await $`git ${args}`;
 }
+
+export async function setConfigWithGitDir(
+  gitDir: string,
+  key: string,
+  value: string,
+): Promise<void> {
+  await $`git --git-dir=${gitDir} config ${key} ${value}`;
+}
+
+export async function createInitialCommit(path: string): Promise<void> {
+  await $`cd ${path} && git commit --allow-empty -m "Initial commit"`;
+}
