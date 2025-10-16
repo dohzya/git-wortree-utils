@@ -426,23 +426,17 @@ export async function create(
     await isWeztermAvailable();
 
   if (ctx.config.hooks["after-create"]) {
-    if (shouldUseWezterm) {
-      // Execute after-create hook in the new WezTerm tab
-      await createTab(worktreePath, {
-        command: ctx.config.hooks["after-create"],
-        env: afterCreateEnv,
-      });
-    } else {
-      // Execute after-create hook in current tab
-      await executeHook(
-        ctx,
-        "after-create",
-        ctx.config.hooks["after-create"],
-        { env: afterCreateEnv, cwd: worktreePath },
-      );
-    }
-  } else if (shouldUseWezterm) {
-    // No after-create hook, just create the tab
+    // Execute after-create hook in current tab first
+    await executeHook(
+      ctx,
+      "after-create",
+      ctx.config.hooks["after-create"],
+      { env: afterCreateEnv, cwd: worktreePath },
+    );
+  }
+
+  if (shouldUseWezterm) {
+    // Create WezTerm tab after hook execution
     await createTab(worktreePath);
   }
 
