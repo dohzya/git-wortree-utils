@@ -42,8 +42,7 @@ export async function isWeztermAvailable(): Promise<boolean> {
   try {
     await $`wezterm --version`.quiet();
     return true;
-  } catch (error) {
-    console.error(`Error checking Wezterm availability`, error);
+  } catch {
     return false;
   }
 }
