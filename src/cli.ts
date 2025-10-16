@@ -410,10 +410,21 @@ EXAMPLES:
       throw new Error("run requires a command");
     }
 
+    // Reconstruct command string while preserving quotes for shell commands
+    let commandString: string;
+    if (commandArgs.length >= 2 && commandArgs[1] === "-c") {
+      // Shell command with -c flag, preserve the command part in quotes
+      const [shell, flag, ...cmdParts] = commandArgs;
+      commandString = `${shell} ${flag} "${cmdParts.join(" ")}"`;
+    } else {
+      // Regular command
+      commandString = commandArgs.join(" ");
+    }
+
     const repoInfo = await detectRepo(ctx);
     const config = await loadConfig(repoInfo);
     const enrichedCtx = withConfig(withRepoInfo(ctx, repoInfo), config);
-    await run(enrichedCtx, commandArgs.join(" "), {
+    await run(enrichedCtx, commandString, {
       worktree: parsed.worktree,
     });
   },

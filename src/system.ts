@@ -136,20 +136,27 @@ export async function executeWithEnv(
   env: Record<string, string>,
   cwd?: string,
 ): Promise<void> {
-  const cmd = command.split(" ");
-  const [program, ...args] = cmd;
+  // Use dax to execute the command through shell
+  // This handles complex commands with quotes, pipes, etc. properly
+  const shell = Deno.build.os === "windows" ? "cmd.exe" : "/bin/sh";
+  const shellFlag = Deno.build.os === "windows" ? "/c" : "-c";
 
-  const process = new Deno.Command(program, {
-    args,
-    cwd,
-    env: { ...Deno.env.toObject(), ...env },
-    stdout: "inherit",
-    stderr: "inherit",
-  });
+  let daxCommand = $`${shell} ${shellFlag} ${command}`
+    .env({ ...Deno.env.toObject(), ...env })
+    .printCommand(false) // Don't print the command, just execute it
+    .stdout("inherit") // Allow stdout to be inherited
+    .stderr("inherit"); // Allow stderr to be inherited
 
-  const { code } = await process.output();
-  if (code !== 0) {
-    throw new Error(`Command failed with exit code ${code}`);
+  // Only set cwd if it's provided
+  if (cwd) {
+    daxCommand = daxCommand.cwd(cwd);
+  }
+
+  const result = await daxCommand;
+
+  // Check exit code instead of success property
+  if (result.code !== 0) {
+    throw new Error(`Command failed with exit code ${result.code}`);
   }
 }
 
