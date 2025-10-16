@@ -30,105 +30,436 @@ interface GlobalOptions {
   readonly noWezterm?: boolean;
 }
 
-interface CloneCommand {
-  readonly command: "clone";
-  readonly url: string;
-  readonly path?: string;
-  readonly bare?: boolean;
+interface CliCommand {
+  readonly usage: () => string;
+  readonly execute: (
+    ctx: Ctx,
+    args: string[],
+    globalOptions: GlobalOptions,
+  ) => Promise<void>;
 }
-
-interface InitCommand {
-  readonly command: "init";
-  readonly path?: string;
-  readonly bare?: boolean;
-  readonly project?: string;
-}
-
-interface ConvertCommand {
-  readonly command: "convert";
-  readonly bare?: boolean;
-  readonly configOnly?: boolean;
-  readonly project?: string;
-  readonly dryRun?: boolean;
-}
-
-interface CreateCommand {
-  readonly command: "create";
-  readonly branch: string;
-  readonly from?: string;
-  readonly path?: string;
-  readonly force?: boolean;
-  readonly noWezterm?: boolean;
-  readonly dryRun?: boolean;
-}
-
-interface ListCommand {
-  readonly command: "list";
-  readonly json?: boolean;
-}
-
-interface OpenCommand {
-  readonly command: "open";
-  readonly branch?: string;
-  readonly create?: boolean;
-  readonly noWezterm?: boolean;
-}
-
-interface RemoveCommand {
-  readonly command: "remove";
-  readonly branch?: string;
-  readonly force?: boolean;
-  readonly keepBranch?: boolean;
-  readonly dryRun?: boolean;
-}
-
-interface RunCommand {
-  readonly command: "run";
-  readonly commandToRun: string;
-  readonly worktree?: string;
-}
-
-type Command =
-  | CloneCommand
-  | InitCommand
-  | ConvertCommand
-  | CreateCommand
-  | ListCommand
-  | OpenCommand
-  | RemoveCommand
-  | RunCommand;
 
 const VERSION = "0.1.0";
 
-function validateUnknownOptions(
-  args: string[],
-  knownOptions: string[],
-  commandName: string,
-): void {
-  const unknownOptions: string[] = [];
+const cloneCommand: CliCommand = {
+  usage: () => `
+clone <url> [path]
 
-  for (const arg of args) {
-    if (arg.startsWith("--")) {
-      const optionName = arg.substring(2);
-      if (!knownOptions.includes(optionName)) {
-        unknownOptions.push(arg);
-      }
-    } else if (arg.startsWith("-") && arg.length > 1) {
-      const shortOption = arg.substring(1);
-      if (!knownOptions.includes(shortOption)) {
-        unknownOptions.push(arg);
-      }
+Clone a repository.
+
+OPTIONS:
+    -b, --bare               Clone as bare repository
+    -h, --help               Show help
+
+EXAMPLES:
+    git-worktree-utils clone https://github.com/user/repo.git
+    git-worktree-utils clone --bare https://github.com/user/repo.git my-project
+`,
+
+  execute: async (ctx, args, _globalOptions) => {
+    const parsed = parseArgs(args, {
+      boolean: ["bare", "help"],
+      string: ["path"],
+      alias: { bare: "b" },
+      "--": true,
+      unknown: (arg) => {
+        if (arg.startsWith("-") && arg !== "--") {
+          throw new Error(`Unknown option for clone: ${arg}`);
+        }
+        return true;
+      },
+    });
+
+    if (parsed.help) {
+      console.log(cloneCommand.usage());
+      return;
     }
-  }
 
-  if (unknownOptions.length > 0) {
-    throw new Error(
-      `Unknown option${
-        unknownOptions.length > 1 ? "s" : ""
-      } for ${commandName}: ${unknownOptions.join(", ")}`,
-    );
-  }
-}
+    if (parsed._.length === 0) {
+      throw new Error("clone requires a URL");
+    }
+
+    if (parsed._.length > 2) {
+      throw new Error(
+        `clone accepts at most 2 positional arguments (url and optional path)`,
+      );
+    }
+
+    await clone(ctx, parsed._[0] as string, {
+      bare: parsed.bare,
+      path: parsed.path || parsed._[1] as string,
+    });
+  },
+};
+
+const initCommand: CliCommand = {
+  usage: () => `
+init [path]
+
+Initialize a new repository.
+
+OPTIONS:
+    -b, --bare               Initialize as bare repository
+    --project <name>         Project name (default: current directory name)
+    -h, --help               Show help
+
+EXAMPLES:
+    git-worktree-utils init
+    git-worktree-utils init --bare my-project
+    git-worktree-utils init --project foo
+`,
+
+  execute: async (ctx, args, _globalOptions) => {
+    const parsed = parseArgs(args, {
+      boolean: ["bare", "help"],
+      string: ["path", "project"],
+      alias: { b: "bare" },
+      "--": true,
+      unknown: (arg) => {
+        if (arg.startsWith("-") && arg !== "--") {
+          throw new Error(`Unknown option for init: ${arg}`);
+        }
+        return true;
+      },
+    });
+
+    if (parsed.help) {
+      console.log(initCommand.usage());
+      return;
+    }
+
+    if (parsed._.length > 1) {
+      throw new Error(`init accepts at most 1 positional argument (path)`);
+    }
+
+    await init(ctx, {
+      bare: parsed.bare,
+      path: parsed._[0] as string || parsed.path,
+      project: parsed.project,
+    });
+  },
+};
+
+const convertCommand: CliCommand = {
+  usage: () => `
+convert
+
+Convert existing repository.
+
+OPTIONS:
+    -b, --bare               Convert to bare repository
+    --config-only            Only add git-worktree-utils configuration
+    --name <name>            Set project name
+    --dry-run                Show what would be done without doing it
+    -h, --help               Show help
+
+EXAMPLES:
+    git-worktree-utils convert
+    git-worktree-utils convert --bare
+    git-worktree-utils convert --config-only
+    git-worktree-utils convert --name "my-awesome-project"
+    git-worktree-utils convert --dry-run
+`,
+
+  execute: async (ctx, args, _globalOptions) => {
+    const parsed = parseArgs(args, {
+      boolean: ["bare", "help", "configOnly", "dryRun"],
+      string: ["name"],
+      alias: { bare: "b", configOnly: "config-only", dryRun: "dry-run" },
+      "--": true,
+      unknown: (arg) => {
+        if (arg.startsWith("-") && arg !== "--") {
+          throw new Error(`Unknown option for convert: ${arg}`);
+        }
+        return true;
+      },
+    });
+
+    if (parsed.help) {
+      console.log(convertCommand.usage());
+      return;
+    }
+
+    if (parsed._.length > 0) {
+      throw new Error(`convert does not accept positional arguments`);
+    }
+
+    const repoInfo = await detectRepo(ctx);
+    const enrichedCtx = withRepoInfo(ctx, repoInfo);
+    await convert(enrichedCtx, {
+      bare: parsed.bare,
+      configOnly: parsed.configOnly,
+      project: parsed.name,
+      dryRun: parsed.dryRun,
+    });
+  },
+};
+
+const createCommand: CliCommand = {
+  usage: () => `
+create <branch>
+
+Create a new worktree.
+
+OPTIONS:
+    --from <branch>          Base branch to create from
+    --path <path>            Custom path for worktree
+    -f, --force              Force creation
+    --no-wezterm            Disable Wezterm integration
+    --dry-run                Show what would be done without doing it
+    -h, --help               Show help
+
+EXAMPLES:
+    git-worktree-utils create feature/new-feature
+    git-worktree-utils create feature/new-feature --from main
+    git-worktree-utils create feature/new-feature --path ../custom-path
+    git-worktree-utils create feature/new-feature --dry-run
+`,
+
+  execute: async (ctx, args, _globalOptions) => {
+    const parsed = parseArgs(args, {
+      boolean: ["force", "help", "no-wezterm", "dryRun"],
+      string: ["from", "path"],
+      alias: { force: "f", dryRun: "dry-run" },
+      "--": true,
+      unknown: (arg) => {
+        if (arg.startsWith("-") && arg !== "--") {
+          throw new Error(`Unknown option for create: ${arg}`);
+        }
+        return true;
+      },
+    });
+
+    if (parsed.help) {
+      console.log(createCommand.usage());
+      return;
+    }
+
+    if (parsed._.length === 0) {
+      throw new Error("create requires a branch name");
+    }
+
+    if (parsed._.length > 1) {
+      throw new Error(`create accepts at most 1 positional argument (branch)`);
+    }
+
+    const repoInfo = await detectRepo(ctx);
+    const config = await loadConfig(repoInfo);
+    const enrichedCtx = withConfig(withRepoInfo(ctx, repoInfo), config);
+    await create(enrichedCtx, parsed._[0] as string, {
+      from: parsed.from,
+      path: parsed.path,
+      force: parsed.force,
+      noWezterm: parsed["no-wezterm"],
+      dryRun: parsed.dryRun,
+    });
+  },
+};
+
+const openCommand: CliCommand = {
+  usage: () => `
+open [branch]
+
+Open worktree in Wezterm.
+
+OPTIONS:
+    -c, --create             Create worktree if it doesn't exist
+    --no-wezterm            Disable Wezterm integration
+    -h, --help               Show help
+
+EXAMPLES:
+    git-worktree-utils open feature/new-feature
+    git-worktree-utils open -c feature/new-feature
+`,
+
+  execute: async (ctx, args, _globalOptions) => {
+    const parsed = parseArgs(args, {
+      boolean: ["create", "help", "no-wezterm"],
+      string: ["branch"],
+      alias: { create: "c" },
+      "--": true,
+      unknown: (arg) => {
+        if (arg.startsWith("-") && arg !== "--") {
+          throw new Error(`Unknown option for open: ${arg}`);
+        }
+        return true;
+      },
+    });
+
+    if (parsed.help) {
+      console.log(openCommand.usage());
+      return;
+    }
+
+    if (parsed._.length > 1) {
+      throw new Error(`open accepts at most 1 positional argument (branch)`);
+    }
+
+    const branch = parsed._[0] as string;
+    if (branch) {
+      const repoInfo = await detectRepo(ctx);
+      const config = await loadConfig(repoInfo);
+      const enrichedCtx = withConfig(withRepoInfo(ctx, repoInfo), config);
+      await open(enrichedCtx, branch, {
+        create: parsed.create,
+        noWezterm: parsed["no-wezterm"],
+      });
+    } else {
+      throw new Error("Interactive selector not yet implemented");
+    }
+  },
+};
+
+const removeCommand: CliCommand = {
+  usage: () => `
+remove [branch]
+
+Remove a worktree. If no branch is specified, removes the current worktree.
+
+OPTIONS:
+    -f, --force              Force removal
+    -k, --keep-branch        Keep the branch
+    --dry-run                Show what would be done without doing it
+    -h, --help               Show help
+
+EXAMPLES:
+    git-worktree-utils remove                    # Remove current worktree
+    git-worktree-utils remove feature/new-feature
+    git-worktree-utils remove feature/new-feature --force
+    git-worktree-utils remove feature/new-feature --dry-run
+`,
+
+  execute: async (ctx, args, _globalOptions) => {
+    const parsed = parseArgs(args, {
+      boolean: ["force", "keep-branch", "help", "dryRun"],
+      alias: { force: "f", "keep-branch": "k", dryRun: "dry-run" },
+      "--": true,
+      unknown: (arg) => {
+        if (arg.startsWith("-") && arg !== "--") {
+          throw new Error(`Unknown option for remove: ${arg}`);
+        }
+        return true;
+      },
+    });
+
+    if (parsed.help) {
+      console.log(removeCommand.usage());
+      return;
+    }
+
+    if (parsed._.length > 1) {
+      throw new Error(`remove accepts at most 1 positional argument (branch)`);
+    }
+
+    const repoInfo = await detectRepo(ctx);
+    const config = await loadConfig(repoInfo);
+    const enrichedCtx = withConfig(withRepoInfo(ctx, repoInfo), config);
+    await remove(enrichedCtx, parsed._[0] as string | undefined, {
+      force: parsed.force,
+      keepBranch: parsed["keep-branch"],
+      dryRun: parsed.dryRun,
+    });
+  },
+};
+
+const runCommand: CliCommand = {
+  usage: () => `
+run <command>
+
+Run command with worktree context.
+
+OPTIONS:
+    -w, --worktree <branch>  Specify worktree
+    -h, --help               Show help
+
+EXAMPLES:
+    git-worktree-utils run "npm install"
+    git-worktree-utils run -w feature/new-feature "npm test"
+`,
+
+  execute: async (ctx, args, _globalOptions) => {
+    const parsed = parseArgs(args, {
+      boolean: ["help"],
+      string: ["worktree"],
+      alias: { worktree: "w" },
+      "--": true,
+      unknown: (arg) => {
+        if (arg.startsWith("-") && arg !== "--") {
+          throw new Error(`Unknown option for run: ${arg}`);
+        }
+        return true;
+      },
+    });
+
+    if (parsed.help) {
+      console.log(runCommand.usage());
+      return;
+    }
+
+    if (parsed._.length === 0) {
+      throw new Error("run requires a command");
+    }
+
+    const repoInfo = await detectRepo(ctx);
+    const config = await loadConfig(repoInfo);
+    const enrichedCtx = withConfig(withRepoInfo(ctx, repoInfo), config);
+    await run(enrichedCtx, parsed._.join(" "), {
+      worktree: parsed.worktree,
+    });
+  },
+};
+
+const listCommand: CliCommand = {
+  usage: () => `
+list
+
+List all worktrees.
+
+OPTIONS:
+    -j, --json               Output as JSON
+    -h, --help               Show help
+
+EXAMPLES:
+    git-worktree-utils list
+    git-worktree-utils list --json
+`,
+
+  execute: async (ctx, args, _globalOptions) => {
+    const parsed = parseArgs(args, {
+      boolean: ["json", "help"],
+      alias: { json: "j" },
+      "--": true,
+      unknown: (arg) => {
+        if (arg.startsWith("-") && arg !== "--") {
+          throw new Error(`Unknown option for list: ${arg}`);
+        }
+        return true;
+      },
+    });
+
+    if (parsed.help) {
+      console.log(listCommand.usage());
+      return;
+    }
+
+    if (parsed._.length > 0) {
+      throw new Error(`list does not accept positional arguments`);
+    }
+
+    await list(ctx, { json: parsed.json });
+  },
+};
+
+const commands: Record<string, CliCommand> = {
+  clone: cloneCommand,
+  init: initCommand,
+  convert: convertCommand,
+  create: createCommand,
+  list: listCommand,
+  open: openCommand,
+  remove: removeCommand,
+  run: runCommand,
+};
 
 function showHelp(): void {
   console.log(`
@@ -197,417 +528,6 @@ function showVersion(): void {
   console.log(`git-worktree-utils v${VERSION}`);
 }
 
-function parseCommand(
-  commandName: string,
-  commandArgs: string[],
-): Command | null {
-  switch (commandName) {
-    case "clone": {
-      if (commandArgs.length === 0) {
-        throw new Error("clone requires a URL");
-      }
-
-      const parsed = parseArgs(commandArgs, {
-        boolean: ["bare", "help"],
-        string: ["path"],
-        alias: { bare: "b" },
-      });
-
-      if (parsed.help) {
-        console.log(`
-clone <url> [path]
-
-Clone a repository.
-
-OPTIONS:
-    -b, --bare               Clone as bare repository
-    -h, --help               Show help
-
-EXAMPLES:
-    git-worktree-utils clone https://github.com/user/repo.git
-    git-worktree-utils clone --bare https://github.com/user/repo.git my-project
-`);
-        return null;
-      }
-
-      return {
-        command: "clone",
-        url: parsed._[0] as string,
-        path: parsed.path,
-        bare: parsed.bare,
-      };
-    }
-
-    case "init": {
-      const parsed = parseArgs(commandArgs, {
-        boolean: ["bare", "help"],
-        string: ["path", "project"],
-        alias: { b: "bare" },
-      });
-
-      if (parsed.help) {
-        console.log(`
-init [path]
-
-Initialize a new repository.
-
-OPTIONS:
-    -b, --bare               Initialize as bare repository
-    --project <name>         Project name (default: current directory name)
-    -h, --help               Show help
-
-EXAMPLES:
-    git-worktree-utils init
-    git-worktree-utils init --bare my-project
-    git-worktree-utils init --project foo
-`);
-        return null;
-      }
-
-      return {
-        command: "init",
-        path: parsed._[0] as string || parsed.path,
-        bare: parsed.bare,
-        project: parsed.project,
-      };
-    }
-
-    case "convert": {
-      const parsed = parseArgs(commandArgs, {
-        boolean: ["bare", "help", "configOnly", "dryRun"],
-        string: ["name"],
-        alias: { bare: "b", configOnly: "config-only", dryRun: "dry-run" },
-      });
-
-      if (parsed.help) {
-        console.log(`
-convert
-
-Convert existing repository.
-
-OPTIONS:
-    -b, --bare               Convert to bare repository
-    --config-only            Only add git-worktree-utils configuration
-    --name <name>            Set project name
-    --dry-run                Show what would be done without doing it
-    -h, --help               Show help
-
-EXAMPLES:
-    git-worktree-utils convert
-    git-worktree-utils convert --bare
-    git-worktree-utils convert --config-only
-    git-worktree-utils convert --name "my-awesome-project"
-    git-worktree-utils convert --dry-run
-`);
-        return null;
-      }
-
-      return {
-        command: "convert",
-        bare: parsed.bare,
-        configOnly: parsed.configOnly,
-        project: parsed.name,
-        dryRun: parsed.dryRun,
-      };
-    }
-
-    case "create": {
-      if (commandArgs.length === 0) {
-        throw new Error("create requires a branch name");
-      }
-
-      const parsed = parseArgs(commandArgs, {
-        boolean: ["force", "help", "no-wezterm", "dryRun"],
-        string: ["from", "path"],
-        alias: { force: "f", dryRun: "dry-run" },
-      });
-
-      // Validate create command options
-      validateUnknownOptions(
-        commandArgs,
-        ["force", "f", "help", "h", "no-wezterm", "dry-run", "from", "path"],
-        "create",
-      );
-
-      if (parsed.help) {
-        console.log(`
-create <branch>
-
-Create a new worktree.
-
-OPTIONS:
-    --from <branch>          Base branch to create from
-    --path <path>            Custom path for worktree
-    -f, --force              Force creation
-    --no-wezterm            Disable Wezterm integration
-    --dry-run                Show what would be done without doing it
-    -h, --help               Show help
-
-EXAMPLES:
-    git-worktree-utils create feature/new-feature
-    git-worktree-utils create feature/new-feature --from main
-    git-worktree-utils create feature/new-feature --path ../custom-path
-    git-worktree-utils create feature/new-feature --dry-run
-`);
-        return null;
-      }
-
-      return {
-        command: "create",
-        branch: parsed._[0] as string,
-        from: parsed.from,
-        path: parsed.path,
-        force: parsed.force,
-        noWezterm: parsed["no-wezterm"],
-        dryRun: parsed.dryRun,
-      };
-    }
-
-    case "list": {
-      const parsed = parseArgs(commandArgs, {
-        boolean: ["json", "help"],
-        alias: { json: "j" },
-      });
-
-      // Validate list command options
-      validateUnknownOptions(
-        commandArgs,
-        ["json", "j", "help", "h"],
-        "list",
-      );
-
-      if (parsed.help) {
-        console.log(`
-list
-
-List all worktrees.
-
-OPTIONS:
-    -j, --json               Output as JSON
-    -h, --help               Show help
-
-EXAMPLES:
-    git-worktree-utils list
-    git-worktree-utils list --json
-`);
-        return null;
-      }
-
-      return {
-        command: "list",
-        json: parsed.json,
-      };
-    }
-
-    case "open": {
-      const parsed = parseArgs(commandArgs, {
-        boolean: ["create", "help", "no-wezterm"],
-        string: ["branch"],
-        alias: { create: "c" },
-      });
-
-      // Validate open command options
-      validateUnknownOptions(
-        commandArgs,
-        ["create", "c", "help", "h", "no-wezterm", "branch"],
-        "open",
-      );
-
-      if (parsed.help) {
-        console.log(`
-open [branch]
-
-Open worktree in Wezterm.
-
-OPTIONS:
-    -c, --create             Create worktree if it doesn't exist
-    --no-wezterm            Disable Wezterm integration
-    -h, --help               Show help
-
-EXAMPLES:
-    git-worktree-utils open feature/new-feature
-    git-worktree-utils open -c feature/new-feature
-`);
-        return null;
-      }
-
-      return {
-        command: "open",
-        branch: parsed._[0] as string,
-        create: parsed.create,
-        noWezterm: parsed["no-wezterm"],
-      };
-    }
-
-    case "remove": {
-      const parsed = parseArgs(commandArgs, {
-        boolean: ["force", "keep-branch", "help", "dryRun"],
-        alias: { force: "f", "keep-branch": "k", dryRun: "dry-run" },
-      });
-
-      // Validate remove command options
-      validateUnknownOptions(
-        commandArgs,
-        ["force", "f", "keep-branch", "k", "help", "h", "dry-run"],
-        "remove",
-      );
-
-      if (parsed.help) {
-        console.log(`
-remove [branch]
-
-Remove a worktree. If no branch is specified, removes the current worktree.
-
-OPTIONS:
-    -f, --force              Force removal
-    -k, --keep-branch        Keep the branch
-    --dry-run                Show what would be done without doing it
-    -h, --help               Show help
-
-EXAMPLES:
-    git-worktree-utils remove                    # Remove current worktree
-    git-worktree-utils remove feature/new-feature
-    git-worktree-utils remove feature/new-feature --force
-    git-worktree-utils remove feature/new-feature --dry-run
-`);
-        return null;
-      }
-
-      return {
-        command: "remove",
-        branch: parsed._[0] as string | undefined,
-        force: parsed.force,
-        keepBranch: parsed["keep-branch"],
-        dryRun: parsed.dryRun,
-      };
-    }
-
-    case "run": {
-      if (commandArgs.length === 0) {
-        throw new Error("run requires a command");
-      }
-
-      const parsed = parseArgs(commandArgs, {
-        boolean: ["help"],
-        string: ["worktree"],
-        alias: { worktree: "w" },
-      });
-
-      if (parsed.help) {
-        console.log(`
-run <command>
-
-Run command with worktree context.
-
-OPTIONS:
-    -w, --worktree <branch>  Specify worktree
-    -h, --help               Show help
-
-EXAMPLES:
-    git-worktree-utils run "npm install"
-    git-worktree-utils run -w feature/new-feature "npm test"
-`);
-        return null;
-      }
-
-      return {
-        command: "run",
-        commandToRun: parsed._.join(" "),
-        worktree: parsed.worktree,
-      };
-    }
-
-    default:
-      throw new Error(`Unknown command: ${commandName}`);
-  }
-}
-
-async function executeCommand(
-  ctx: Ctx,
-  command: Command,
-  globalOptions: GlobalOptions,
-): Promise<void> {
-  if (globalOptions.debug) {
-    ctx.logger.debug(`Executing command: ${command.command}`);
-    ctx.logger.debug(`Command options: ${JSON.stringify(command, null, 2)}`);
-  }
-
-  switch (command.command) {
-    case "clone":
-      await clone(ctx, command.url, { bare: command.bare, path: command.path });
-      break;
-    case "init":
-      await init(ctx, {
-        bare: command.bare,
-        path: command.path,
-        project: command.project,
-      });
-      break;
-    case "convert": {
-      const repoInfo = await detectRepo(ctx);
-      const enrichedCtx = withRepoInfo(ctx, repoInfo);
-      await convert(enrichedCtx, {
-        bare: command.bare,
-        configOnly: command.configOnly,
-        project: command.project,
-        dryRun: command.dryRun,
-      });
-      break;
-    }
-    case "create": {
-      const repoInfo = await detectRepo(ctx);
-      const config = await loadConfig(repoInfo);
-      const enrichedCtx = withConfig(withRepoInfo(ctx, repoInfo), config);
-      await create(enrichedCtx, command.branch, {
-        from: command.from,
-        path: command.path,
-        force: command.force,
-        noWezterm: command.noWezterm,
-        dryRun: command.dryRun,
-      });
-      break;
-    }
-    case "list":
-      await list(ctx, { json: command.json });
-      break;
-    case "open": {
-      if (command.branch) {
-        const repoInfo = await detectRepo(ctx);
-        const config = await loadConfig(repoInfo);
-        const enrichedCtx = withConfig(withRepoInfo(ctx, repoInfo), config);
-        await open(enrichedCtx, command.branch, {
-          create: command.create,
-          noWezterm: command.noWezterm,
-        });
-      } else {
-        // TODO: Implement interactive selector
-        throw new Error("Interactive selector not yet implemented");
-      }
-      break;
-    }
-    case "remove": {
-      const repoInfo = await detectRepo(ctx);
-      const config = await loadConfig(repoInfo);
-      const enrichedCtx = withConfig(withRepoInfo(ctx, repoInfo), config);
-      await remove(enrichedCtx, command.branch, {
-        force: command.force,
-        keepBranch: command.keepBranch,
-        dryRun: command.dryRun,
-      });
-      break;
-    }
-    case "run": {
-      const repoInfo = await detectRepo(ctx);
-      const config = await loadConfig(repoInfo);
-      const enrichedCtx = withConfig(withRepoInfo(ctx, repoInfo), config);
-      await run(enrichedCtx, command.commandToRun, {
-        worktree: command.worktree,
-      });
-      break;
-    }
-  }
-}
-
 export async function main(ctx: Ctx): Promise<void> {
   try {
     const args = Deno.args;
@@ -618,21 +538,12 @@ export async function main(ctx: Ctx): Promise<void> {
     }
 
     // Separate global options from command arguments
-    const commands = [
-      "clone",
-      "init",
-      "convert",
-      "create",
-      "list",
-      "open",
-      "remove",
-      "run",
-    ];
+    const commandNames = Object.keys(commands);
 
     let commandIndex = -1;
     for (let i = 0; i < args.length; i++) {
       const arg = args[i];
-      if (commands.includes(arg)) {
+      if (commandNames.includes(arg)) {
         commandIndex = i;
         break;
       }
@@ -651,16 +562,14 @@ export async function main(ctx: Ctx): Promise<void> {
     const globalParsed = parseArgs(globalArgs, {
       boolean: ["help", "version", "verbose", "debug", "no-wezterm"],
       alias: { help: "h", version: "V", verbose: "v" },
+      stopEarly: true,
+      unknown: (arg) => {
+        if (arg.startsWith("-") && arg !== "--") {
+          throw new Error(`Unknown global option: ${arg}`);
+        }
+        return true;
+      },
     });
-
-    // Validate global options
-    if (globalArgs.length > 0) {
-      validateUnknownOptions(
-        globalArgs,
-        ["help", "h", "version", "V", "verbose", "v", "debug", "no-wezterm"],
-        "global options",
-      );
-    }
 
     const globalOptions: GlobalOptions = {
       help: globalParsed.help,
@@ -710,14 +619,13 @@ export async function main(ctx: Ctx): Promise<void> {
       return;
     }
 
-    // Parse command-specific arguments
-    const command = parseCommand(commandName, commandArgs);
+    // Execute command
+    const command = commands[commandName];
     if (!command) {
-      return;
+      throw new Error(`Unknown command: ${commandName}`);
     }
 
-    // Execute command
-    await executeCommand(enrichedCtx, command, globalOptions);
+    await command.execute(enrichedCtx, commandArgs, globalOptions);
   } catch (error) {
     console.error(
       red(`Error: ${error instanceof Error ? error.message : String(error)}`),
