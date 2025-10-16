@@ -105,7 +105,8 @@ export function create(
 
 ### Logging Guidelines
 
-- **NEVER use `console.log`**: Always use the logger from the context (`ctx.logger`)
+- **NEVER use `console.log`**: Always use the logger from the context
+  (`ctx.logger`)
 - **Use appropriate log levels**:
   - `ctx.logger.debug()`: Detailed information for debugging
   - `ctx.logger.info()`: General information messages
@@ -115,9 +116,12 @@ export function create(
 
 ### Debug Mode
 
-- **Always test with `--debug`**: Use `--debug` flag during development to see debug logs
-- **Test without `--debug`**: Also test without the flag to ensure clean output in production
-- **Debug logs are only shown when `--debug` is used**: The logger respects the debug level
+- **Always test with `--debug`**: Use `--debug` flag during development to see
+  debug logs
+- **Test without `--debug`**: Also test without the flag to ensure clean output
+  in production
+- **Debug logs are only shown when `--debug` is used**: The logger respects the
+  debug level
 
 ## Development Workflow
 
@@ -128,7 +132,8 @@ export function create(
 - **Test with full permissions**:
   `deno run --allow-run --allow-read --allow-write --allow-env mod.ts <command>`
 - **Use debug mode**: Add `--debug` flag to see detailed logs during development
-- **Test both modes**: Always test with `--debug` to see debug logs, then without to ensure clean output
+- **Test both modes**: Always test with `--debug` to see debug logs, then
+  without to ensure clean output
 
 ### Before Finalizing Changes
 
