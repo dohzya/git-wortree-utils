@@ -709,6 +709,7 @@ SUBCOMMANDS:
     update <hook-name> <cmd>  Update an existing hook
     delete <hook-name>        Delete a hook
     execute <hook-name>       Execute a specific hook
+    help                      Show help
 
 OPTIONS:
     -h, --help               Show help
@@ -765,9 +766,34 @@ EXAMPLES:
       case "execute":
         await hooksExecuteCommand.execute(ctx, subcommandArgs, globalOptions);
         break;
+      case "help":
+        if (subcommandArgs.length === 0) {
+          // No subcommand specified, show general hooks help
+          printRaw(hooksCommand.usage());
+        } else {
+          // Show help for specific hooks subcommand
+          const helpSubcommand = subcommandArgs[0];
+          const hooksSubcommands: Record<string, CliCommand> = {
+            list: hooksListCommand,
+            create: hooksCreateCommand,
+            update: hooksUpdateCommand,
+            delete: hooksDeleteCommand,
+            execute: hooksExecuteCommand,
+          };
+
+          const subcommand = hooksSubcommands[helpSubcommand];
+          if (!subcommand) {
+            throw new Error(
+              `Unknown hooks subcommand: ${helpSubcommand}. Valid subcommands are: list, create, update, delete, execute`,
+            );
+          }
+
+          printRaw(subcommand.usage());
+        }
+        break;
       default:
         throw new Error(
-          `Unknown hooks subcommand: ${subcommand}. Valid subcommands are: list, create, update, delete, execute`,
+          `Unknown hooks subcommand: ${subcommand}. Valid subcommands are: list, create, update, delete, execute, help`,
         );
     }
   },
@@ -845,6 +871,53 @@ USAGE IN SCRIPTS:
   },
 };
 
+const helpCommand: CliCommand = {
+  usage: () => `
+help [command]
+
+Show help for a specific command or general help.
+
+OPTIONS:
+    -h, --help               Show help
+
+EXAMPLES:
+    git-worktree-utils help
+    git-worktree-utils help clone
+    git-worktree-utils help create
+`,
+  execute: (_ctx, args, globalOptions) => {
+    const parsed = parseArgs(args, {
+      boolean: ["help"],
+      stopEarly: true,
+      unknown: (_arg) => {
+        return true;
+      },
+    });
+
+    if (globalOptions.help || parsed.help) {
+      printRaw(helpCommand.usage());
+      return Promise.resolve();
+    }
+
+    if (parsed._.length === 0) {
+      // No command specified, show general help
+      showHelp();
+      return Promise.resolve();
+    }
+
+    const commandName = parsed._[0] as string;
+    const command = commands[commandName];
+
+    if (!command) {
+      throw new Error(`Unknown command: ${commandName}`);
+    }
+
+    // Show help for the specific command
+    printRaw(command.usage());
+    return Promise.resolve();
+  },
+};
+
 const commands: Record<string, CliCommand> = {
   clone: cloneCommand,
   init: initCommand,
@@ -852,6 +925,7 @@ const commands: Record<string, CliCommand> = {
   create: createCommand,
   delete: removeCommand,
   env: envCommand,
+  help: helpCommand,
   hooks: hooksCommand,
   list: listCommand,
   open: openCommand,
@@ -860,6 +934,35 @@ const commands: Record<string, CliCommand> = {
 };
 
 function showHelp(): void {
+  const commandEntries = Object.entries(commands);
+
+  // Generate commands section dynamically
+  const commandsSection = commandEntries
+    .map(([name, command]) => {
+      const usage = command.usage();
+      // Extract the first line (command signature) from usage
+      const firstLine = usage.trim().split("\n")[0];
+
+      // Handle different cases for command signatures
+      let signature: string;
+      if (firstLine.startsWith(name)) {
+        // Command name matches usage (e.g., "clone <url> [path]")
+        signature = firstLine.substring(name.length).trim();
+      } else {
+        // Command name differs from usage (e.g., delete -> remove)
+        // Extract just the parameters part
+        const parts = firstLine.split(" ");
+        if (parts.length > 1) {
+          signature = parts.slice(1).join(" ");
+        } else {
+          signature = firstLine;
+        }
+      }
+
+      return `    ${name} ${signature}`;
+    })
+    .join("\n");
+
   printRaw(`
 git-worktree-utils v${VERSION}
 
@@ -869,58 +972,7 @@ USAGE:
     git-worktree-utils <COMMAND> [OPTIONS]
 
 COMMANDS:
-    clone <url> [path]           Clone a repository
-        -b, --bare               Clone as bare repository
-        -h, --help               Show help
-
-    init [path]                  Initialize a new repository
-        -b, --bare               Initialize as bare repository
-        -h, --help               Show help
-
-    convert                      Convert existing repository
-        -b, --bare               Convert to bare repository
-        --config-only            Only add git-worktree-utils configuration
-        -h, --help               Show help
-
-    env [variable-name]          Display worktree environment variables
-        --shell <shell>          Output in shell format (sh, fish)
-        --json                   Output in JSON format
-        -w, --worktree <branch>  Specify worktree
-        -h, --help               Show help
-
-    create <branch>              Create a new worktree
-        --from <branch>          Base branch to create from
-        --path <path>            Custom path for worktree
-        -f, --force              Force creation
-        --no-wezterm            Disable Wezterm integration
-        -h, --help               Show help
-
-    hooks <subcommand>           Manage git-worktree-utils hooks
-        list                     List all hooks
-        create <hook> <cmd>      Create a new hook
-        update <hook> <cmd>      Update an existing hook
-        delete <hook>            Delete a hook
-        execute <hook>           Execute a specific hook
-        -h, --help               Show help
-
-    list                         List all worktrees
-        -j, --json               Output as JSON
-        -h, --help               Show help
-
-    open [branch]                Open worktree in Wezterm
-        -c, --create             Create worktree if it doesn't exist
-        --no-wezterm            Disable Wezterm integration
-        -h, --help               Show help
-
-    remove [branch]              Remove a worktree (current worktree if no branch specified)
-    delete [branch]              Alias for remove
-        -f, --force              Force removal
-        -k, --keep-branch        Keep the branch
-        -h, --help               Show help
-
-    run <command>                Run command with worktree context
-        -w, --worktree <branch>  Specify worktree
-        -h, --help               Show help
+${commandsSection}
 
 GLOBAL OPTIONS:
     -h, --help                   Show help
