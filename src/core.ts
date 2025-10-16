@@ -1,7 +1,6 @@
 // Copyright 2024 git-worktree-utils authors. All rights reserved. MIT license.
 
 import { join, relative } from "@std/path";
-import { getLogger } from "@std/log";
 import {
   branchExists,
   cloneRepo,
@@ -33,6 +32,7 @@ import {
   executeWithEnv,
   getProjectName,
 } from "./system.ts";
+import type { Ctx, WithConfig, WithRepoInfo } from "./ctx.ts";
 
 export interface Config {
   readonly projectName: string;
@@ -146,6 +146,7 @@ async function calculateWorktreePath(
 }
 
 export async function clone(
+  ctx: Ctx,
   url: string,
   options: CloneOptions = {},
 ): Promise<void> {
@@ -156,15 +157,14 @@ export async function clone(
   if (path) {
     Deno.chdir(path);
   }
-  const repoInfo = await detectRepo();
-  await setupConfig(repoInfo, bare);
+  const repoInfo = await detectRepo(ctx);
+  await setupConfig(ctx, repoInfo, bare);
 }
 
-export async function init(options: InitOptions = {}): Promise<void> {
-  const logger = getLogger();
+export async function init(ctx: Ctx, options: InitOptions = {}): Promise<void> {
   const { bare = false, path, project } = options;
 
-  logger.debug(
+  ctx.logger.debug(
     `Initializing repository, bare: ${bare}, path: ${path}, project: ${project}`,
   );
 
@@ -173,7 +173,7 @@ export async function init(options: InitOptions = {}): Promise<void> {
     const barePath = join(repoName, "bare.git");
     const mainPath = join(repoName, "main");
 
-    logger.debug(`Creating bare repo at: ${barePath}`);
+    ctx.logger.debug(`Creating bare repo at: ${barePath}`);
     await initRepo(barePath, true);
 
     await setConfigWithGitDir(barePath, "user.name", "Git Worktree Utils");
@@ -183,10 +183,10 @@ export async function init(options: InitOptions = {}): Promise<void> {
       "git-worktree-utils@localhost",
     );
 
-    logger.debug(`Creating main worktree at: ${mainPath}`);
-    await createWorktree("main", { path: mainPath });
+    ctx.logger.debug(`Creating main worktree at: ${mainPath}`);
+    await createWorktree(ctx, "main", { path: mainPath });
 
-    logger.debug(`Creating initial commit in worktree`);
+    ctx.logger.debug(`Creating initial commit in worktree`);
     await createInitialCommit(mainPath);
 
     Deno.chdir(mainPath);
@@ -194,24 +194,25 @@ export async function init(options: InitOptions = {}): Promise<void> {
     const repoName = path || ".";
     const mainPath = join(repoName, "main");
 
-    logger.debug(`Creating classic repo at: ${mainPath}`);
+    ctx.logger.debug(`Creating classic repo at: ${mainPath}`);
     await initRepo(mainPath, false);
 
     Deno.chdir(mainPath);
   }
 
-  const repoInfo = await detectRepo();
-  await setupConfig(repoInfo, bare, project);
+  const repoInfo = await detectRepo(ctx);
+  await setupConfig(ctx, repoInfo, bare, project);
 }
 
-export async function convert(options: ConvertOptions = {}): Promise<void> {
+export async function convert(
+  ctx: Ctx & WithRepoInfo,
+  options: ConvertOptions = {},
+): Promise<void> {
   if (!(await isGitRepo())) {
     throw new Error("Not in a git repository");
   }
 
   const { bare = false, configOnly = false, project, dryRun = false } = options;
-  const repoInfo = await detectRepo();
-  const _logger = getLogger();
 
   if (dryRun) {
     console.log("🔍 DRY RUN - What would be done:");
@@ -221,7 +222,7 @@ export async function convert(options: ConvertOptions = {}): Promise<void> {
       console.log("📝 Would add git-worktree-utils configuration:");
       console.log(
         `   - worktree-utils.project.name: "${
-          project || getProjectName(repoInfo)
+          project || getProjectName(ctx.repoInfo)
         }"`,
       );
       console.log(`   - worktree-utils.wezterm.enabled: "true"`);
@@ -233,7 +234,7 @@ export async function convert(options: ConvertOptions = {}): Promise<void> {
       console.log("📝 Would add git-worktree-utils configuration:");
       console.log(
         `   - worktree-utils.project.name: "${
-          project || getProjectName(repoInfo)
+          project || getProjectName(ctx.repoInfo)
         }"`,
       );
       console.log(`   - worktree-utils.wezterm.enabled: "true"`);
@@ -248,7 +249,7 @@ export async function convert(options: ConvertOptions = {}): Promise<void> {
 
   if (configOnly) {
     // Only add git-worktree-utils configuration without changing repository structure
-    await setupConfig(repoInfo, bare, project);
+    await setupConfig(ctx, ctx.repoInfo, bare, project);
     console.log(
       "Added git-worktree-utils configuration to existing repository",
     );
@@ -259,47 +260,44 @@ export async function convert(options: ConvertOptions = {}): Promise<void> {
     throw new Error("Bare conversion not yet implemented");
   }
 
-  await setupConfig(repoInfo, bare, project);
+  await setupConfig(ctx, ctx.repoInfo, bare, project);
 }
 
 async function setupConfig(
+  ctx: Ctx,
   repoInfo: RepoInfo,
   _isBare: boolean,
   projectName?: string,
 ): Promise<void> {
-  const logger = getLogger();
   const finalProjectName = projectName || getProjectName(repoInfo);
 
-  logger.debug(`Setting up config, project name: ${finalProjectName}`);
+  ctx.logger.debug(`Setting up config, project name: ${finalProjectName}`);
 
   await setConfig("worktree-utils.project.name", finalProjectName);
   await setConfig("worktree-utils.wezterm.enabled", "true");
 }
 
 export async function create(
+  ctx: Ctx & WithRepoInfo & WithConfig,
   branch: string,
   options: CreateOptions = {},
 ): Promise<void> {
-  const logger = getLogger();
   const { from, path, force = false, noWezterm = false, dryRun = false } =
     options;
 
-  logger.debug(`Creating worktree for branch: ${branch}`);
-  logger.debug(`Options: ${JSON.stringify(options, null, 2)}`);
+  ctx.logger.debug(`Creating worktree for branch: ${branch}`);
+  ctx.logger.debug(`Options: ${JSON.stringify(options, null, 2)}`);
 
-  const repoInfo = await detectRepo();
-  logger.debug(`Repo info: ${JSON.stringify(repoInfo, null, 2)}`);
-
-  const config = await loadConfig(repoInfo);
-  logger.debug(`Config: ${JSON.stringify(config, null, 2)}`);
+  ctx.logger.debug(`Repo info: ${JSON.stringify(ctx.repoInfo, null, 2)}`);
+  ctx.logger.debug(`Config: ${JSON.stringify(ctx.config, null, 2)}`);
 
   let baseBranch = from;
   if (!baseBranch) {
     const currentBranch = await getCurrentBranch();
-    baseBranch = currentBranch || config.mainBranch;
+    baseBranch = currentBranch || ctx.config.mainBranch;
   }
 
-  logger.debug(`Base branch: ${baseBranch}`);
+  ctx.logger.debug(`Base branch: ${baseBranch}`);
 
   const localExists = await branchExists(branch);
   const remoteExists = await remoteBranchExists(branch);
@@ -310,7 +308,7 @@ export async function create(
 
   let worktreePath = path;
   if (!worktreePath) {
-    worktreePath = await calculateWorktreePath(branch, repoInfo);
+    worktreePath = await calculateWorktreePath(branch, ctx.repoInfo);
   }
 
   if (dryRun) {
@@ -330,16 +328,20 @@ export async function create(
       console.log(`   - Source: ${baseBranch} (new branch)`);
     }
 
-    if (config.filesToCopy.length > 0) {
-      console.log(`   - Files to copy: ${config.filesToCopy.join(", ")}`);
+    if (ctx.config.filesToCopy.length > 0) {
+      console.log(`   - Files to copy: ${ctx.config.filesToCopy.join(", ")}`);
     }
 
-    if (config.hooks["before-create"]) {
-      console.log(`   - Before-create hook: ${config.hooks["before-create"]}`);
+    if (ctx.config.hooks["before-create"]) {
+      console.log(
+        `   - Before-create hook: ${ctx.config.hooks["before-create"]}`,
+      );
     }
 
-    if (config.hooks["after-create"]) {
-      console.log(`   - After-create hook: ${config.hooks["after-create"]}`);
+    if (ctx.config.hooks["after-create"]) {
+      console.log(
+        `   - After-create hook: ${ctx.config.hooks["after-create"]}`,
+      );
     }
 
     console.log("");
@@ -349,58 +351,58 @@ export async function create(
   const currentPath = await getCurrentWorktreePath();
   const beforeCreateEnv = buildEnvVars({
     worktreeInfo: { path: currentPath, branch, isMain: false },
-    repoInfo,
-    projectName: config.projectName,
+    repoInfo: ctx.repoInfo,
+    projectName: ctx.config.projectName,
   });
 
-  if (config.hooks["before-create"]) {
+  if (ctx.config.hooks["before-create"]) {
     await executeHook(
       "before-create",
-      config.hooks["before-create"],
+      ctx.config.hooks["before-create"],
       beforeCreateEnv,
       currentPath,
     );
   }
 
   if (remoteExists && !localExists) {
-    logger.debug(`Creating tracking branch from origin/${branch}`);
-    await createWorktree(branch, {
+    ctx.logger.debug(`Creating tracking branch from origin/${branch}`);
+    await createWorktree(ctx, branch, {
       from: `origin/${branch}`,
       path: worktreePath,
       force,
     });
   } else {
-    logger.debug(`Creating branch from ${baseBranch}`);
-    await createWorktree(branch, {
+    ctx.logger.debug(`Creating branch from ${baseBranch}`);
+    await createWorktree(ctx, branch, {
       from: baseBranch,
       path: worktreePath,
       force,
     });
   }
 
-  if (config.filesToCopy.length > 0) {
+  if (ctx.config.filesToCopy.length > 0) {
     const currentWorktree = await getCurrentWorktreePath();
     await copyFiles(currentWorktree, worktreePath, {
-      patterns: config.filesToCopy,
+      patterns: ctx.config.filesToCopy,
     });
   }
   const afterCreateEnv = buildEnvVars({
     worktreeInfo: { path: worktreePath, branch, isMain: false },
-    repoInfo,
-    projectName: config.projectName,
+    repoInfo: ctx.repoInfo,
+    projectName: ctx.config.projectName,
   });
 
-  if (config.hooks["after-create"]) {
+  if (ctx.config.hooks["after-create"]) {
     await executeHook(
       "after-create",
-      config.hooks["after-create"],
+      ctx.config.hooks["after-create"],
       afterCreateEnv,
       worktreePath,
     );
   }
 
   if (
-    !noWezterm && config.weztermEnabled && isWezterm() &&
+    !noWezterm && ctx.config.weztermEnabled && isWezterm() &&
     await isWeztermAvailable()
   ) {
     await createTab(worktreePath);
@@ -409,13 +411,12 @@ export async function create(
   console.log(`Created worktree ${branch} at ${worktreePath}`);
 }
 
-export async function list(options: ListOptions = {}): Promise<void> {
-  const logger = getLogger();
+export async function list(ctx: Ctx, options: ListOptions = {}): Promise<void> {
   const { json = false } = options;
 
-  logger.debug(`Listing worktrees, json: ${json}`);
+  ctx.logger.debug(`Listing worktrees, json: ${json}`);
 
-  const worktrees = await getWorktrees();
+  const worktrees = await getWorktrees(ctx);
 
   if (json) {
     console.log(JSON.stringify(worktrees, null, 2));
@@ -429,24 +430,22 @@ export async function list(options: ListOptions = {}): Promise<void> {
 }
 
 export async function open(
+  ctx: Ctx & WithRepoInfo & WithConfig,
   branch: string,
   options: OpenOptions = {},
 ): Promise<void> {
   const { create: shouldCreate = false, noWezterm = false } = options;
 
-  const repoInfo = await detectRepo();
-  const config = await loadConfig(repoInfo);
-
-  const worktrees = await getWorktrees();
+  const worktrees = await getWorktrees(ctx);
   const worktree = worktrees.find((wt) => wt.branch === branch);
 
   if (!worktree) {
     if (shouldCreate) {
-      await create(branch, { noWezterm: true });
-      const newWorktrees = await getWorktrees();
+      await create(ctx, branch, { noWezterm: true });
+      const newWorktrees = await getWorktrees(ctx);
       const newWorktree = newWorktrees.find((wt) => wt.branch === branch);
       if (newWorktree) {
-        await open(branch, { noWezterm });
+        await open(ctx, branch, { noWezterm });
       }
       return;
     } else {
@@ -456,35 +455,35 @@ export async function open(
   const currentPath = await getCurrentWorktreePath();
   const beforeOpenEnv = buildEnvVars({
     worktreeInfo: { path: currentPath, branch, isMain: false },
-    repoInfo,
-    projectName: config.projectName,
+    repoInfo: ctx.repoInfo,
+    projectName: ctx.config.projectName,
   });
 
-  if (config.hooks["before-open"]) {
+  if (ctx.config.hooks["before-open"]) {
     await executeHook(
       "before-open",
-      config.hooks["before-open"],
+      ctx.config.hooks["before-open"],
       beforeOpenEnv,
       currentPath,
     );
   }
 
   if (
-    !noWezterm && config.weztermEnabled && isWezterm() &&
+    !noWezterm && ctx.config.weztermEnabled && isWezterm() &&
     await isWeztermAvailable()
   ) {
     await createTab(worktree.path);
   }
   const afterOpenEnv = buildEnvVars({
     worktreeInfo: worktree,
-    repoInfo,
-    projectName: config.projectName,
+    repoInfo: ctx.repoInfo,
+    projectName: ctx.config.projectName,
   });
 
-  if (config.hooks["after-open"]) {
+  if (ctx.config.hooks["after-open"]) {
     await executeHook(
       "after-open",
-      config.hooks["after-open"],
+      ctx.config.hooks["after-open"],
       afterOpenEnv,
       worktree.path,
     );
@@ -492,13 +491,11 @@ export async function open(
 }
 
 export async function remove(
+  ctx: Ctx & WithRepoInfo & WithConfig,
   branch: string | undefined,
   options: RemoveOptions = {},
 ): Promise<void> {
   const { force = false, keepBranch = false, dryRun = false } = options;
-
-  const repoInfo = await detectRepo();
-  const config = await loadConfig(repoInfo);
 
   let targetBranch = branch;
   if (!targetBranch) {
@@ -510,7 +507,7 @@ export async function remove(
     targetBranch = currentBranch;
   }
 
-  const worktrees = await getWorktrees();
+  const worktrees = await getWorktrees(ctx);
   const worktree = worktrees.find((wt) => wt.branch === targetBranch);
 
   if (!worktree) {
@@ -529,8 +526,10 @@ export async function remove(
     console.log(`   - Force: ${force ? "Yes" : "No"}`);
     console.log(`   - Keep branch: ${keepBranch ? "Yes" : "No"}`);
 
-    if (config.hooks["before-remove"]) {
-      console.log(`   - Before-remove hook: ${config.hooks["before-remove"]}`);
+    if (ctx.config.hooks["before-remove"]) {
+      console.log(
+        `   - Before-remove hook: ${ctx.config.hooks["before-remove"]}`,
+      );
     }
 
     console.log("");
@@ -540,14 +539,14 @@ export async function remove(
 
   const beforeRemoveEnv = buildEnvVars({
     worktreeInfo: worktree,
-    repoInfo,
-    projectName: config.projectName,
+    repoInfo: ctx.repoInfo,
+    projectName: ctx.config.projectName,
   });
 
-  if (config.hooks["before-remove"]) {
+  if (ctx.config.hooks["before-remove"]) {
     await executeHook(
       "before-remove",
-      config.hooks["before-remove"],
+      ctx.config.hooks["before-remove"],
       beforeRemoveEnv,
       worktree.path,
     );
@@ -562,7 +561,7 @@ export async function remove(
   const shouldCloseTab = currentPath === worktree.path;
 
   if (
-    shouldCloseTab && config.weztermEnabled && isWezterm() &&
+    shouldCloseTab && ctx.config.weztermEnabled && isWezterm() &&
     await isWeztermAvailable()
   ) {
     // Close the current tab as the last action (kills the process)
@@ -571,18 +570,16 @@ export async function remove(
 }
 
 export async function run(
+  ctx: Ctx & WithRepoInfo & WithConfig,
   command: string,
   options: RunOptions = {},
 ): Promise<void> {
   const { worktree } = options;
 
-  const repoInfo = await detectRepo();
-  const config = await loadConfig(repoInfo);
-
   let targetWorktree: WorktreeInfo;
 
   if (worktree) {
-    const worktrees = await getWorktrees();
+    const worktrees = await getWorktrees(ctx);
     const found = worktrees.find((wt) => wt.branch === worktree);
     if (!found) {
       throw new Error(`Worktree for branch ${worktree} not found`);
@@ -590,7 +587,7 @@ export async function run(
     targetWorktree = found;
   } else {
     const currentPath = await getCurrentWorktreePath();
-    const worktrees = await getWorktrees();
+    const worktrees = await getWorktrees(ctx);
     const found = worktrees.find((wt) => wt.path === currentPath);
     if (!found) {
       throw new Error("Not in a worktree directory");
@@ -600,8 +597,8 @@ export async function run(
 
   const env = buildEnvVars({
     worktreeInfo: targetWorktree,
-    repoInfo,
-    projectName: config.projectName,
+    repoInfo: ctx.repoInfo,
+    projectName: ctx.config.projectName,
   });
 
   await executeWithEnv(command, env, targetWorktree.path);

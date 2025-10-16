@@ -2,7 +2,7 @@
 
 import { parseArgs } from "@std/cli/parse-args";
 import { red } from "@std/fmt/colors";
-import { getLogger, setup } from "@std/log";
+import { setup } from "@std/log";
 import { ConsoleHandler } from "@std/log/console-handler";
 import {
   clone,
@@ -17,6 +17,10 @@ import {
   type RemoveOptions as _RemoveOptions,
   run,
 } from "./core.ts";
+import type { Ctx } from "./ctx.ts";
+import { withConfig, withLogLevel, withRepoInfo } from "./ctx.ts";
+import { loadConfig } from "./core.ts";
+import { detectRepo } from "./git.ts";
 
 interface GlobalOptions {
   readonly help?: boolean;
@@ -519,36 +523,42 @@ EXAMPLES:
 }
 
 async function executeCommand(
+  ctx: Ctx,
   command: Command,
   globalOptions: GlobalOptions,
 ): Promise<void> {
-  const logger = getLogger();
-
   if (globalOptions.debug) {
-    logger.debug(`Executing command: ${command.command}`);
-    logger.debug(`Command options: ${JSON.stringify(command, null, 2)}`);
+    ctx.logger.debug(`Executing command: ${command.command}`);
+    ctx.logger.debug(`Command options: ${JSON.stringify(command, null, 2)}`);
   }
+
   switch (command.command) {
     case "clone":
-      await clone(command.url, { bare: command.bare, path: command.path });
+      await clone(ctx, command.url, { bare: command.bare, path: command.path });
       break;
     case "init":
-      await init({
+      await init(ctx, {
         bare: command.bare,
         path: command.path,
         project: command.project,
       });
       break;
-    case "convert":
-      await convert({
+    case "convert": {
+      const repoInfo = await detectRepo(ctx);
+      const enrichedCtx = withRepoInfo(ctx, repoInfo);
+      await convert(enrichedCtx, {
         bare: command.bare,
         configOnly: command.configOnly,
         project: command.project,
         dryRun: command.dryRun,
       });
       break;
-    case "create":
-      await create(command.branch, {
+    }
+    case "create": {
+      const repoInfo = await detectRepo(ctx);
+      const config = await loadConfig(repoInfo);
+      const enrichedCtx = withConfig(withRepoInfo(ctx, repoInfo), config);
+      await create(enrichedCtx, command.branch, {
         from: command.from,
         path: command.path,
         force: command.force,
@@ -556,12 +566,16 @@ async function executeCommand(
         dryRun: command.dryRun,
       });
       break;
+    }
     case "list":
-      await list({ json: command.json });
+      await list(ctx, { json: command.json });
       break;
-    case "open":
+    case "open": {
       if (command.branch) {
-        await open(command.branch, {
+        const repoInfo = await detectRepo(ctx);
+        const config = await loadConfig(repoInfo);
+        const enrichedCtx = withConfig(withRepoInfo(ctx, repoInfo), config);
+        await open(enrichedCtx, command.branch, {
           create: command.create,
           noWezterm: command.noWezterm,
         });
@@ -570,20 +584,31 @@ async function executeCommand(
         throw new Error("Interactive selector not yet implemented");
       }
       break;
-    case "remove":
-      await remove(command.branch, {
+    }
+    case "remove": {
+      const repoInfo = await detectRepo(ctx);
+      const config = await loadConfig(repoInfo);
+      const enrichedCtx = withConfig(withRepoInfo(ctx, repoInfo), config);
+      await remove(enrichedCtx, command.branch, {
         force: command.force,
         keepBranch: command.keepBranch,
         dryRun: command.dryRun,
       });
       break;
-    case "run":
-      await run(command.commandToRun, { worktree: command.worktree });
+    }
+    case "run": {
+      const repoInfo = await detectRepo(ctx);
+      const config = await loadConfig(repoInfo);
+      const enrichedCtx = withConfig(withRepoInfo(ctx, repoInfo), config);
+      await run(enrichedCtx, command.commandToRun, {
+        worktree: command.worktree,
+      });
       break;
+    }
   }
 }
 
-export async function main(): Promise<void> {
+export async function main(ctx: Ctx): Promise<void> {
   try {
     const args = Deno.args;
 
@@ -645,7 +670,8 @@ export async function main(): Promise<void> {
       noWezterm: globalParsed["no-wezterm"],
     };
 
-    // Setup logging
+    // Setup logging and enrich context
+    let enrichedCtx = ctx;
     if (globalOptions.debug) {
       await setup({
         handlers: {
@@ -658,6 +684,7 @@ export async function main(): Promise<void> {
           },
         },
       });
+      enrichedCtx = withLogLevel(enrichedCtx, "DEBUG");
     } else if (globalOptions.verbose) {
       await setup({
         handlers: {
@@ -670,6 +697,7 @@ export async function main(): Promise<void> {
           },
         },
       });
+      enrichedCtx = withLogLevel(enrichedCtx, "INFO");
     }
 
     if (globalOptions.help) {
@@ -689,7 +717,7 @@ export async function main(): Promise<void> {
     }
 
     // Execute command
-    await executeCommand(command, globalOptions);
+    await executeCommand(enrichedCtx, command, globalOptions);
   } catch (error) {
     console.error(
       red(`Error: ${error instanceof Error ? error.message : String(error)}`),

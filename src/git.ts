@@ -2,7 +2,7 @@
 
 import { $ } from "dax";
 import { basename, dirname, join } from "@std/path";
-import { getLogger } from "@std/log";
+import type { Ctx } from "./ctx.ts";
 
 export interface WorktreeInfo {
   path: string;
@@ -48,11 +48,10 @@ export async function setConfig(key: string, value: string): Promise<void> {
   await $`git config ${key} ${value}`;
 }
 
-export async function getWorktrees(): Promise<WorktreeInfo[]> {
-  const logger = getLogger();
+export async function getWorktrees(ctx: Ctx): Promise<WorktreeInfo[]> {
   const result = await $`git worktree list --porcelain`.quiet();
   const lines = result.stdout.trim().split("\n");
-  logger.debug(`Git worktree list output: ${result.stdout}`);
+  ctx.logger.debug(`Git worktree list output: ${result.stdout}`);
 
   const worktrees: WorktreeInfo[] = [];
   let currentWorktree: Partial<WorktreeInfo> = {};
@@ -78,21 +77,21 @@ export async function getWorktrees(): Promise<WorktreeInfo[]> {
     worktrees.push(currentWorktree as WorktreeInfo);
   }
 
-  const repoInfo = await detectRepo();
+  const repoInfo = await detectRepo(ctx);
   for (const worktree of worktrees) {
     worktree.isMain = worktree.path === repoInfo.mainPath;
   }
 
-  logger.debug(`Parsed worktrees: ${JSON.stringify(worktrees, null, 2)}`);
+  ctx.logger.debug(`Parsed worktrees: ${JSON.stringify(worktrees, null, 2)}`);
 
   return worktrees;
 }
 
 export async function createWorktree(
+  ctx: Ctx,
   branch: string,
   options: CreateWorktreeOptions = {},
 ): Promise<string> {
-  const logger = getLogger();
   const args = ["worktree", "add"];
 
   if (options.force) {
@@ -109,15 +108,15 @@ export async function createWorktree(
     args.push(branch);
   }
 
-  logger.debug(`Executing: git ${args.join(" ")}`);
+  ctx.logger.debug(`Executing: git ${args.join(" ")}`);
 
   try {
     const result = await $`git ${args}`.quiet();
-    logger.debug(`Git output: ${result.stdout.trim()}`);
+    ctx.logger.debug(`Git output: ${result.stdout.trim()}`);
     return result.stdout.trim();
   } catch (error) {
-    logger.error(`Git command failed: ${error}`);
-    logger.error(`Command: git ${args.join(" ")}`);
+    ctx.logger.error(`Git command failed: ${error}`);
+    ctx.logger.error(`Command: git ${args.join(" ")}`);
     throw error;
   }
 }
@@ -185,27 +184,25 @@ export async function remoteBranchExists(branch: string): Promise<boolean> {
   }
 }
 
-export async function detectRepo(): Promise<RepoInfo> {
-  const logger = getLogger();
-
+export async function detectRepo(ctx: Ctx): Promise<RepoInfo> {
   const gitDirResult = await $`git rev-parse --git-dir`.quiet();
   const gitDir = gitDirResult.stdout.trim();
-  logger.debug(`Git dir: ${gitDir}`);
+  ctx.logger.debug(`Git dir: ${gitDir}`);
 
   const workTreeResult = await $`git rev-parse --show-toplevel`.quiet();
   const workTreeRoot = workTreeResult.stdout.trim();
-  logger.debug(`Work tree root: ${workTreeRoot}`);
+  ctx.logger.debug(`Work tree root: ${workTreeRoot}`);
 
   const isBareResult = await $`git rev-parse --is-bare-repository`.quiet();
   const isBare = isBareResult.stdout.trim() === "true";
-  logger.debug(`Is bare: ${isBare}`);
+  ctx.logger.debug(`Is bare: ${isBare}`);
 
   let root: string;
   let mainPath: string;
 
   // Check if we're in a worktree of a bare repository
   const isWorktreeOfBare = gitDir.includes("/worktrees/");
-  logger.debug(`Is worktree of bare: ${isWorktreeOfBare}`);
+  ctx.logger.debug(`Is worktree of bare: ${isWorktreeOfBare}`);
 
   if (isBare) {
     root = dirname(gitDir);
@@ -231,7 +228,7 @@ export async function detectRepo(): Promise<RepoInfo> {
     mainPath = workTreeRoot;
   }
 
-  logger.debug(`Root: ${root}, Main path: ${mainPath}`);
+  ctx.logger.debug(`Root: ${root}, Main path: ${mainPath}`);
 
   const mainBranch =
     await getConfig("init.defaultBranch", { defaultValue: "main" }) || "main";
