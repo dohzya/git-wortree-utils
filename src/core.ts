@@ -994,13 +994,13 @@ export async function env(
     if (value === undefined) {
       throw new Error(`Environment variable ${variableName} is not defined`);
     }
-    ctx.logger.info(value);
+    console.log(value);
     return;
   }
 
   // Output all variables
   if (json) {
-    ctx.logger.info(JSON.stringify(envVars, null, 2));
+    console.log(JSON.stringify(envVars, null, 2));
     return;
   }
 
@@ -1008,10 +1008,10 @@ export async function env(
     // Output in shell format
     for (const [key, value] of Object.entries(envVars)) {
       if (shell === "fish") {
-        ctx.logger.info(`set -gx ${key} "${value}";`);
+        console.log(`set -gx ${key} "${value}";`);
       } else {
         // Default to sh/bash format
-        ctx.logger.info(`export ${key}="${value}";`);
+        console.log(`export ${key}="${value}";`);
       }
     }
     return;
@@ -1019,6 +1019,6 @@ export async function env(
 
   // Default: simple key=value format
   for (const [key, value] of Object.entries(envVars)) {
-    ctx.logger.info(`${key}=${value}`);
+    console.log(`${key}=${value}`);
   }
 }
