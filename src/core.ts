@@ -234,10 +234,17 @@ export async function init(ctx: Ctx, options: InitOptions = {}): Promise<void> {
     `Initializing repository, bare: ${bare}, path: ${path}, project: ${project}`,
   );
 
+  // Get the default branch name
+  const defaultBranch = await getConfig(
+    "init.defaultBranch",
+    { defaultValue: "main" },
+    Deno.cwd(),
+  ) || "main";
+
   if (bare) {
     const repoName = path || ".";
     const barePath = join(repoName, "bare.git");
-    const mainPath = join(repoName, "main");
+    const mainPath = join(repoName, defaultBranch);
 
     ctx.logger.debug(`Creating bare repo at: ${barePath}`);
     await initRepo(barePath, true, Deno.cwd());
@@ -255,16 +262,23 @@ export async function init(ctx: Ctx, options: InitOptions = {}): Promise<void> {
       Deno.cwd(),
     );
 
+    // Create the main worktree with orphan branch
     ctx.logger.debug(`Creating main worktree at: ${mainPath}`);
-    await createWorktree(ctx, "main", { path: mainPath }, Deno.cwd());
+    await $`git --git-dir=${barePath} worktree add --orphan ${mainPath}`.cwd(
+      Deno.cwd(),
+    );
 
+    // Set the branch name in the worktree
+    await $`cd ${mainPath} && git branch -m ${defaultBranch}`.cwd(Deno.cwd());
+
+    // Create initial commit in the worktree
     ctx.logger.debug(`Creating initial commit in worktree`);
     await createInitialCommit(mainPath, Deno.cwd());
 
     Deno.chdir(mainPath);
   } else {
     const repoName = path || ".";
-    const mainPath = join(repoName, "main");
+    const mainPath = join(repoName, defaultBranch);
 
     ctx.logger.debug(`Creating classic repo at: ${mainPath}`);
     await initRepo(mainPath, false, Deno.cwd());
