@@ -651,6 +651,17 @@ export async function remove(
     );
   }
 
+  // Check if we're in the worktree that will be removed (before removing it)
+  const currentPath = await getCurrentWorktreePath(Deno.cwd());
+  const shouldCloseTab = currentPath === worktree.path;
+
+  ctx.logger.debug(`🗑️  Removing worktree:`);
+  ctx.logger.debug(`   - Branch: ${targetBranch}`);
+  ctx.logger.debug(`   - Path: ${worktree.path}`);
+  ctx.logger.debug(`   - Force: ${force ? "Yes" : "No"}`);
+  ctx.logger.debug(`   - Keep branch: ${keepBranch ? "Yes" : "No"}`);
+  ctx.logger.debug(`   - Close tab: ${shouldCloseTab ? "Yes" : "No"}`);
+
   // Remove worktree but keep branch for now
   await removeWorktree(
     worktree.path,
@@ -660,17 +671,18 @@ export async function remove(
 
   // Delete branch in main worktree if not keeping it
   if (!keepBranch) {
+    ctx.logger.debug(`🗑️  Deleting branch: ${targetBranch}`);
     await deleteBranch(targetBranch, ctx.repoInfo.mainPath);
+  } else {
+    ctx.logger.debug(`✅ Keeping branch: ${targetBranch}`);
   }
 
-  // Execute after-remove hook in main worktree
-  const afterRemoveEnv = buildEnvVars({
-    worktreeInfo: worktree,
-    repoInfo: ctx.repoInfo,
-    projectName: ctx.config.projectName,
-  });
-
   if (ctx.config.hooks["after-remove"]) {
+    const afterRemoveEnv = buildEnvVars({
+      worktreeInfo: worktree,
+      repoInfo: ctx.repoInfo,
+      projectName: ctx.config.projectName,
+    });
     await executeHook(
       ctx,
       "after-remove",
@@ -681,16 +693,29 @@ export async function remove(
 
   ctx.logger.info(`Removed worktree ${targetBranch}`);
 
-  // Check if we're in the worktree that was just removed
-  const currentPath = await getCurrentWorktreePath(Deno.cwd());
-  const shouldCloseTab = currentPath === worktree.path;
+  // Debug tab closing conditions
+  const isWeztermEnv = isWezterm();
+  const isWeztermAvail = await isWeztermAvailable();
+
+  ctx.logger.debug(`🚪 Tab closing conditions:`);
+  ctx.logger.debug(`   - shouldCloseTab: ${shouldCloseTab}`);
+  ctx.logger.debug(
+    `   - ctx.config.weztermEnabled: ${ctx.config.weztermEnabled}`,
+  );
+  ctx.logger.debug(`   - isWezterm(): ${isWeztermEnv}`);
+  ctx.logger.debug(`   - isWeztermAvailable(): ${isWeztermAvail}`);
 
   if (
-    shouldCloseTab && ctx.config.weztermEnabled && isWezterm() &&
-    await isWeztermAvailable()
+    shouldCloseTab && ctx.config.weztermEnabled && isWeztermEnv &&
+    isWeztermAvail
   ) {
+    ctx.logger.debug(`🚪 Closing current tab (worktree was removed)`);
     // Close the current tab as the last action (kills the process)
     await closeCurrentTab();
+  } else if (shouldCloseTab) {
+    ctx.logger.debug(
+      `⚠️  Would close tab but WezTerm not available or disabled`,
+    );
   }
 }
 

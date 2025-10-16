@@ -24,7 +24,7 @@ import {
   updateHook,
 } from "./core.ts";
 import type { Ctx } from "./ctx.ts";
-import { withConfig, withLogLevel, withRepoInfo } from "./ctx.ts";
+import { createContext, withConfig, withRepoInfo } from "./ctx.ts";
 import { loadConfig } from "./core.ts";
 import { detectRepo } from "./git.ts";
 
@@ -947,7 +947,7 @@ function showVersion(): void {
   console.log(`git-worktree-utils v${VERSION}`);
 }
 
-export async function main(ctx: Ctx): Promise<void> {
+export async function main(): Promise<void> {
   try {
     const args = Deno.args;
 
@@ -1021,8 +1021,7 @@ export async function main(ctx: Ctx): Promise<void> {
       return true;
     });
 
-    // Setup logging and enrich context
-    let enrichedCtx = ctx;
+    // Setup logging first
     if (globalOptions.debug) {
       setup({
         handlers: {
@@ -1035,7 +1034,6 @@ export async function main(ctx: Ctx): Promise<void> {
           },
         },
       });
-      enrichedCtx = withLogLevel(enrichedCtx, "DEBUG");
     } else if (globalOptions.verbose) {
       setup({
         handlers: {
@@ -1048,8 +1046,11 @@ export async function main(ctx: Ctx): Promise<void> {
           },
         },
       });
-      enrichedCtx = withLogLevel(enrichedCtx, "INFO");
     }
+
+    // Create context after logging setup
+    const ctx = createContext(Deno.cwd());
+    const enrichedCtx = ctx;
 
     if (globalOptions.help) {
       showHelp();
