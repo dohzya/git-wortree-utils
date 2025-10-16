@@ -9,13 +9,17 @@ import {
   convert,
   type ConvertOptions as _ConvertOptions,
   create,
+  createHook,
   type CreateOptions as _CreateOptions,
+  deleteHook,
   init,
   list,
+  listHooks,
   open,
   remove,
   type RemoveOptions as _RemoveOptions,
   run,
+  updateHook,
 } from "./core.ts";
 import type { Ctx } from "./ctx.ts";
 import { withConfig, withLogLevel, withRepoInfo } from "./ctx.ts";
@@ -450,11 +454,249 @@ EXAMPLES:
   },
 };
 
+const hooksListCommand: CliCommand = {
+  usage: () => `
+hooks list
+
+List all hooks.
+
+OPTIONS:
+    --configured             Show only configured hooks
+    -j, --json               Output as JSON
+    -h, --help               Show help
+
+EXAMPLES:
+    git-worktree-utils hooks list
+    git-worktree-utils hooks list --configured
+    git-worktree-utils hooks list --json
+`,
+
+  execute: async (ctx, args, _globalOptions) => {
+    const parsed = parseArgs(args, {
+      boolean: ["configured", "json", "help"],
+      alias: { json: "j" },
+      "--": true,
+      unknown: (arg) => {
+        if (arg.startsWith("-") && arg !== "--") {
+          throw new Error(`Unknown option for hooks list: ${arg}`);
+        }
+        return true;
+      },
+    });
+
+    if (parsed.help) {
+      console.log(hooksListCommand.usage());
+      return;
+    }
+
+    if (parsed._.length > 0) {
+      throw new Error(`hooks list does not accept positional arguments`);
+    }
+
+    await listHooks(ctx, {
+      configured: parsed.configured,
+      json: parsed.json,
+    });
+  },
+};
+
+const hooksCreateCommand: CliCommand = {
+  usage: () => `
+hooks create <hook-name> <command>
+
+Create a new hook.
+
+OPTIONS:
+    -h, --help               Show help
+
+EXAMPLES:
+    git-worktree-utils hooks create after-open "echo 'Yo'"
+    git-worktree-utils hooks create before-create "npm install"
+`,
+
+  execute: async (ctx, args, _globalOptions) => {
+    const parsed = parseArgs(args, {
+      boolean: ["help"],
+      "--": true,
+      unknown: (arg) => {
+        if (arg.startsWith("-") && arg !== "--") {
+          throw new Error(`Unknown option for hooks create: ${arg}`);
+        }
+        return true;
+      },
+    });
+
+    if (parsed.help) {
+      console.log(hooksCreateCommand.usage());
+      return;
+    }
+
+    if (parsed._.length < 2) {
+      throw new Error("hooks create requires hook name and command");
+    }
+
+    const hookName = parsed._[0] as string;
+    const command = parsed._.slice(1).join(" ");
+
+    await createHook(ctx, hookName, command);
+  },
+};
+
+const hooksUpdateCommand: CliCommand = {
+  usage: () => `
+hooks update <hook-name> <command>
+
+Update an existing hook.
+
+OPTIONS:
+    -h, --help               Show help
+
+EXAMPLES:
+    git-worktree-utils hooks update after-open "echo 'Updated message'"
+`,
+
+  execute: async (ctx, args, _globalOptions) => {
+    const parsed = parseArgs(args, {
+      boolean: ["help"],
+      "--": true,
+      unknown: (arg) => {
+        if (arg.startsWith("-") && arg !== "--") {
+          throw new Error(`Unknown option for hooks update: ${arg}`);
+        }
+        return true;
+      },
+    });
+
+    if (parsed.help) {
+      console.log(hooksUpdateCommand.usage());
+      return;
+    }
+
+    if (parsed._.length < 2) {
+      throw new Error("hooks update requires hook name and command");
+    }
+
+    const hookName = parsed._[0] as string;
+    const command = parsed._.slice(1).join(" ");
+
+    await updateHook(ctx, hookName, command);
+  },
+};
+
+const hooksDeleteCommand: CliCommand = {
+  usage: () => `
+hooks delete <hook-name>
+
+Delete a hook.
+
+OPTIONS:
+    -h, --help               Show help
+
+EXAMPLES:
+    git-worktree-utils hooks delete after-open
+`,
+
+  execute: async (ctx, args, _globalOptions) => {
+    const parsed = parseArgs(args, {
+      boolean: ["help"],
+      "--": true,
+      unknown: (arg) => {
+        if (arg.startsWith("-") && arg !== "--") {
+          throw new Error(`Unknown option for hooks delete: ${arg}`);
+        }
+        return true;
+      },
+    });
+
+    if (parsed.help) {
+      console.log(hooksDeleteCommand.usage());
+      return;
+    }
+
+    if (parsed._.length !== 1) {
+      throw new Error("hooks delete requires exactly one hook name");
+    }
+
+    const hookName = parsed._[0] as string;
+
+    await deleteHook(ctx, hookName);
+  },
+};
+
+const hooksCommand: CliCommand = {
+  usage: () => `
+hooks <subcommand>
+
+Manage git-worktree-utils hooks.
+
+SUBCOMMANDS:
+    list                      List all hooks
+    create <hook-name> <cmd>  Create a new hook
+    update <hook-name> <cmd>  Update an existing hook
+    delete <hook-name>        Delete a hook
+
+OPTIONS:
+    -h, --help               Show help
+
+EXAMPLES:
+    git-worktree-utils hooks list
+    git-worktree-utils hooks create after-open "echo 'Yo'"
+    git-worktree-utils hooks update after-open "echo 'Updated'"
+    git-worktree-utils hooks delete after-open
+`,
+
+  execute: async (ctx, args, _globalOptions) => {
+    // Parse only help option at the hooks level
+    const parsed = parseArgs(args, {
+      boolean: ["help"],
+      stopEarly: true,
+      unknown: (_arg) => {
+        // Don't throw error for unknown options, let subcommands handle them
+        return true;
+      },
+    });
+
+    if (parsed.help) {
+      console.log(hooksCommand.usage());
+      return;
+    }
+
+    if (parsed._.length === 0) {
+      throw new Error(
+        "hooks requires a subcommand (list, create, update, delete)",
+      );
+    }
+
+    const subcommand = parsed._[0] as string;
+    const subcommandArgs = parsed._.slice(1).map(String);
+
+    switch (subcommand) {
+      case "list":
+        await hooksListCommand.execute(ctx, subcommandArgs, _globalOptions);
+        break;
+      case "create":
+        await hooksCreateCommand.execute(ctx, subcommandArgs, _globalOptions);
+        break;
+      case "update":
+        await hooksUpdateCommand.execute(ctx, subcommandArgs, _globalOptions);
+        break;
+      case "delete":
+        await hooksDeleteCommand.execute(ctx, subcommandArgs, _globalOptions);
+        break;
+      default:
+        throw new Error(
+          `Unknown hooks subcommand: ${subcommand}. Valid subcommands are: list, create, update, delete`,
+        );
+    }
+  },
+};
+
 const commands: Record<string, CliCommand> = {
   clone: cloneCommand,
   init: initCommand,
   convert: convertCommand,
   create: createCommand,
+  hooks: hooksCommand,
   list: listCommand,
   open: openCommand,
   remove: removeCommand,
@@ -489,6 +731,13 @@ COMMANDS:
         --path <path>            Custom path for worktree
         -f, --force              Force creation
         --no-wezterm            Disable Wezterm integration
+        -h, --help               Show help
+
+    hooks <subcommand>           Manage git-worktree-utils hooks
+        list                     List all hooks
+        create <hook> <cmd>      Create a new hook
+        update <hook> <cmd>      Update an existing hook
+        delete <hook>            Delete a hook
         -h, --help               Show help
 
     list                         List all worktrees

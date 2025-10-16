@@ -18,6 +18,7 @@ import {
   type RepoInfo,
   setConfig,
   setConfigWithGitDir,
+  unsetConfig,
   type WorktreeInfo,
 } from "./git.ts";
 import {
@@ -92,6 +93,29 @@ export interface RemoveOptions {
 interface RunOptions {
   readonly worktree?: string;
 }
+
+interface ListHooksOptions {
+  readonly configured?: boolean;
+  readonly json?: boolean;
+}
+
+interface CreateHookOptions {
+  readonly force?: boolean;
+}
+
+interface UpdateHookOptions {
+  readonly force?: boolean;
+}
+
+const VALID_HOOKS = [
+  "before-create",
+  "after-create",
+  "before-open",
+  "after-open",
+  "before-remove",
+] as const;
+
+type HookName = typeof VALID_HOOKS[number];
 
 export async function loadConfig(repoInfo: RepoInfo): Promise<Config> {
   const projectName = await getConfig("worktree-utils.project.name") ||
@@ -602,4 +626,114 @@ export async function run(
   });
 
   await executeWithEnv(command, env, targetWorktree.path);
+}
+
+function validateHookName(hookName: string): HookName {
+  if (!VALID_HOOKS.includes(hookName as HookName)) {
+    throw new Error(
+      `Invalid hook name: ${hookName}. Valid hooks are: ${
+        VALID_HOOKS.join(", ")
+      }`,
+    );
+  }
+  return hookName as HookName;
+}
+
+export async function listHooks(
+  _ctx: Ctx,
+  options: ListHooksOptions = {},
+): Promise<void> {
+  const { configured = false, json = false } = options;
+
+  const hooks: Record<string, string | null> = {};
+
+  for (const hookName of VALID_HOOKS) {
+    const configKey = `worktree-utils.hook.${hookName}`;
+    const command = await getConfig(configKey);
+    hooks[hookName] = command || null;
+  }
+
+  if (configured) {
+    // Filter out null values
+    const configuredHooks: Record<string, string> = {};
+    for (const [hookName, command] of Object.entries(hooks)) {
+      if (command !== null) {
+        configuredHooks[hookName] = command;
+      }
+    }
+
+    if (json) {
+      console.log(JSON.stringify(configuredHooks, null, 2));
+    } else {
+      if (Object.keys(configuredHooks).length === 0) {
+        console.log("No hooks configured");
+      } else {
+        console.log("Configured hooks:");
+        for (const [hookName, command] of Object.entries(configuredHooks)) {
+          console.log(`  ${hookName}: ${command}`);
+        }
+      }
+    }
+  } else {
+    if (json) {
+      console.log(JSON.stringify(hooks, null, 2));
+    } else {
+      console.log("Hooks:");
+      for (const [hookName, command] of Object.entries(hooks)) {
+        const status = command || "Not configured";
+        console.log(`  ${hookName}: ${status}`);
+      }
+    }
+  }
+}
+
+export async function createHook(
+  _ctx: Ctx,
+  hookName: string,
+  command: string,
+  _options: CreateHookOptions = {},
+): Promise<void> {
+  const validHookName = validateHookName(hookName);
+  const configKey = `worktree-utils.hook.${validHookName}`;
+
+  await setConfig(configKey, command);
+  console.log(`Created hook ${validHookName}: ${command}`);
+}
+
+export async function updateHook(
+  _ctx: Ctx,
+  hookName: string,
+  command: string,
+  _options: UpdateHookOptions = {},
+): Promise<void> {
+  const validHookName = validateHookName(hookName);
+  const configKey = `worktree-utils.hook.${validHookName}`;
+
+  // Check if hook exists
+  const existingCommand = await getConfig(configKey);
+  if (!existingCommand) {
+    throw new Error(
+      `Hook ${validHookName} does not exist. Use 'create' to create a new hook.`,
+    );
+  }
+
+  await setConfig(configKey, command);
+  console.log(`Updated hook ${validHookName}: ${command}`);
+}
+
+export async function deleteHook(
+  _ctx: Ctx,
+  hookName: string,
+): Promise<void> {
+  const validHookName = validateHookName(hookName);
+  const configKey = `worktree-utils.hook.${validHookName}`;
+
+  // Check if hook exists
+  const existingCommand = await getConfig(configKey);
+  if (!existingCommand) {
+    throw new Error(`Hook ${validHookName} does not exist`);
+  }
+
+  await unsetConfig(configKey);
+  console.log(`Deleted hook ${validHookName}`);
 }

@@ -48,6 +48,10 @@ export async function setConfig(key: string, value: string): Promise<void> {
   await $`git config ${key} ${value}`;
 }
 
+export async function unsetConfig(key: string): Promise<void> {
+  await $`git config --unset ${key}`.quiet();
+}
+
 export async function getWorktrees(ctx: Ctx): Promise<WorktreeInfo[]> {
   const result = await $`git worktree list --porcelain`.quiet();
   const lines = result.stdout.trim().split("\n");
