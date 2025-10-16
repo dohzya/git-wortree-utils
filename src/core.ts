@@ -196,7 +196,7 @@ async function executeHook(
 ): Promise<void> {
   if (!hook) return;
 
-  console.log(
+  ctx.logger.info(
     `Executing ${hookName} hook in ${options.cwd || "current directory"}...`,
   );
   await executeWithEnv(ctx, hook, options);
@@ -287,42 +287,42 @@ export async function convert(
   const { bare = false, configOnly = false, project, dryRun = false } = options;
 
   if (dryRun) {
-    console.log("🔍 DRY RUN - What would be done:");
-    console.log("");
+    ctx.logger.info("🔍 DRY RUN - What would be done:");
+    ctx.logger.info("");
 
     if (configOnly) {
-      console.log("📝 Would add git-worktree-utils configuration:");
-      console.log(
+      ctx.logger.info("📝 Would add git-worktree-utils configuration:");
+      ctx.logger.info(
         `   - worktree-utils.project.name: "${
           project || getProjectName(ctx.repoInfo)
         }"`,
       );
-      console.log(`   - worktree-utils.wezterm.enabled: "true"`);
-      console.log("");
-      console.log("✅ No repository structure changes would be made");
+      ctx.logger.info(`   - worktree-utils.wezterm.enabled: "true"`);
+      ctx.logger.info("");
+      ctx.logger.info("✅ No repository structure changes would be made");
     } else if (bare) {
-      console.log("❌ Bare conversion is not yet implemented");
+      ctx.logger.info("❌ Bare conversion is not yet implemented");
     } else {
-      console.log("📝 Would add git-worktree-utils configuration:");
-      console.log(
+      ctx.logger.info("📝 Would add git-worktree-utils configuration:");
+      ctx.logger.info(
         `   - worktree-utils.project.name: "${
           project || getProjectName(ctx.repoInfo)
         }"`,
       );
-      console.log(`   - worktree-utils.wezterm.enabled: "true"`);
-      console.log("");
-      console.log("✅ No repository structure changes would be made");
+      ctx.logger.info(`   - worktree-utils.wezterm.enabled: "true"`);
+      ctx.logger.info("");
+      ctx.logger.info("✅ No repository structure changes would be made");
     }
 
-    console.log("");
-    console.log("💡 Run without --dry-run to apply these changes");
+    ctx.logger.info("");
+    ctx.logger.info("💡 Run without --dry-run to apply these changes");
     return;
   }
 
   if (configOnly) {
     // Only add git-worktree-utils configuration without changing repository structure
     await setupConfig(ctx, ctx.repoInfo, bare, project);
-    console.log(
+    ctx.logger.info(
       "Added git-worktree-utils configuration to existing repository",
     );
     return;
@@ -390,42 +390,44 @@ export async function create(
     : await calculateWorktreePath(branch, ctx.repoInfo);
 
   if (dryRun) {
-    console.log("🔍 DRY RUN - What would be done:");
-    console.log("");
-    console.log(`📝 Would create worktree for branch: ${branch}`);
-    console.log(`   - From branch: ${baseBranch}`);
-    console.log(`   - Worktree path: ${worktreePath}`);
-    console.log(`   - Force: ${force ? "Yes" : "No"}`);
-    console.log(
+    ctx.logger.info("🔍 DRY RUN - What would be done:");
+    ctx.logger.info("");
+    ctx.logger.info(`📝 Would create worktree for branch: ${branch}`);
+    ctx.logger.info(`   - From branch: ${baseBranch}`);
+    ctx.logger.info(`   - Worktree path: ${worktreePath}`);
+    ctx.logger.info(`   - Force: ${force ? "Yes" : "No"}`);
+    ctx.logger.info(
       `   - Wezterm integration: ${noWezterm ? "Disabled" : "Enabled"}`,
     );
 
     if (localExists) {
-      console.log(`   - Source: ${branch} (existing local branch)`);
+      ctx.logger.info(`   - Source: ${branch} (existing local branch)`);
     } else if (remoteExists) {
-      console.log(`   - Source: origin/${branch} (remote branch exists)`);
+      ctx.logger.info(`   - Source: origin/${branch} (remote branch exists)`);
     } else {
-      console.log(`   - Source: ${baseBranch} (new branch)`);
+      ctx.logger.info(`   - Source: ${baseBranch} (new branch)`);
     }
 
     if (ctx.config.filesToCopy.length > 0) {
-      console.log(`   - Files to copy: ${ctx.config.filesToCopy.join(", ")}`);
+      ctx.logger.info(
+        `   - Files to copy: ${ctx.config.filesToCopy.join(", ")}`,
+      );
     }
 
     if (ctx.config.hooks["before-create"]) {
-      console.log(
+      ctx.logger.info(
         `   - Before-create hook: ${ctx.config.hooks["before-create"]}`,
       );
     }
 
     if (ctx.config.hooks["after-create"]) {
-      console.log(
+      ctx.logger.info(
         `   - After-create hook: ${ctx.config.hooks["after-create"]}`,
       );
     }
 
-    console.log("");
-    console.log("💡 Run without --dry-run to create the worktree");
+    ctx.logger.info("");
+    ctx.logger.info("💡 Run without --dry-run to create the worktree");
     return;
   }
   const currentPath = await getCurrentWorktreePath(ctx.repoInfo.mainPath);
@@ -497,7 +499,7 @@ export async function create(
     await createTab(worktreePath);
   }
 
-  console.log(`Created worktree ${branch} at ${worktreePath}`);
+  ctx.logger.info(`Created worktree ${branch} at ${worktreePath}`);
 }
 
 export async function list(ctx: Ctx, options: ListOptions = {}): Promise<void> {
@@ -508,12 +510,12 @@ export async function list(ctx: Ctx, options: ListOptions = {}): Promise<void> {
   const worktrees = await getWorktrees(ctx, Deno.cwd());
 
   if (json) {
-    console.log(JSON.stringify(worktrees, null, 2));
+    ctx.logger.info(JSON.stringify(worktrees, null, 2));
   } else {
-    console.log("Worktrees:");
+    ctx.logger.info("Worktrees:");
     for (const worktree of worktrees) {
       const marker = worktree.isMain ? " (main)" : "";
-      console.log(`  ${worktree.branch}${marker}: ${worktree.path}`);
+      ctx.logger.info(`  ${worktree.branch}${marker}: ${worktree.path}`);
     }
   }
 }
@@ -608,29 +610,29 @@ export async function remove(
   }
 
   if (dryRun) {
-    console.log("🔍 DRY RUN - What would be done:");
-    console.log("");
-    console.log(`🗑️  Would remove worktree for branch: ${targetBranch}`);
-    console.log(`   - Worktree path: ${worktree.path}`);
-    console.log(`   - Force: ${force ? "Yes" : "No"}`);
-    console.log(`   - Keep branch: ${keepBranch ? "Yes" : "No"}`);
+    ctx.logger.info("🔍 DRY RUN - What would be done:");
+    ctx.logger.info("");
+    ctx.logger.info(`🗑️  Would remove worktree for branch: ${targetBranch}`);
+    ctx.logger.info(`   - Worktree path: ${worktree.path}`);
+    ctx.logger.info(`   - Force: ${force ? "Yes" : "No"}`);
+    ctx.logger.info(`   - Keep branch: ${keepBranch ? "Yes" : "No"}`);
 
     if (ctx.config.hooks["before-remove"]) {
-      console.log(
+      ctx.logger.info(
         `   - Before-remove hook: ${ctx.config.hooks["before-remove"]}`,
       );
     }
 
     if (ctx.config.hooks["after-remove"]) {
-      console.log(
+      ctx.logger.info(
         `   - After-remove hook: ${
           ctx.config.hooks["after-remove"]
         } (in main worktree)`,
       );
     }
 
-    console.log("");
-    console.log("💡 Run without --dry-run to remove the worktree");
+    ctx.logger.info("");
+    ctx.logger.info("💡 Run without --dry-run to remove the worktree");
     return;
   }
 
@@ -677,7 +679,7 @@ export async function remove(
     );
   }
 
-  console.log(`Removed worktree ${targetBranch}`);
+  ctx.logger.info(`Removed worktree ${targetBranch}`);
 
   // Check if we're in the worktree that was just removed
   const currentPath = await getCurrentWorktreePath(Deno.cwd());
@@ -739,7 +741,7 @@ function validateHookName(hookName: string): HookName {
 }
 
 export async function listHooks(
-  _ctx: Ctx,
+  ctx: Ctx,
   options: ListHooksOptions = {},
 ): Promise<void> {
   const { configured = false, json = false } = options;
@@ -762,32 +764,32 @@ export async function listHooks(
     }
 
     if (json) {
-      console.log(JSON.stringify(configuredHooks, null, 2));
+      ctx.logger.info(JSON.stringify(configuredHooks, null, 2));
     } else {
       if (Object.keys(configuredHooks).length === 0) {
-        console.log("No hooks configured");
+        ctx.logger.info("No hooks configured");
       } else {
-        console.log("Configured hooks:");
+        ctx.logger.info("Configured hooks:");
         for (const [hookName, command] of Object.entries(configuredHooks)) {
-          console.log(`  ${hookName}: ${command}`);
+          ctx.logger.info(`  ${hookName}: ${command}`);
         }
       }
     }
   } else {
     if (json) {
-      console.log(JSON.stringify(hooks, null, 2));
+      ctx.logger.info(JSON.stringify(hooks, null, 2));
     } else {
-      console.log("Hooks:");
+      ctx.logger.info("Hooks:");
       for (const [hookName, command] of Object.entries(hooks)) {
         const status = command || "Not configured";
-        console.log(`  ${hookName}: ${status}`);
+        ctx.logger.info(`  ${hookName}: ${status}`);
       }
     }
   }
 }
 
 export async function createHook(
-  _ctx: Ctx,
+  ctx: Ctx,
   hookName: string,
   command: string,
   _options: CreateHookOptions = {},
@@ -796,11 +798,11 @@ export async function createHook(
   const configKey = `worktree-utils.hook.${validHookName}`;
 
   await setConfig(configKey, command, Deno.cwd());
-  console.log(`Created hook ${validHookName}: ${command}`);
+  ctx.logger.info(`Created hook ${validHookName}: ${command}`);
 }
 
 export async function updateHook(
-  _ctx: Ctx,
+  ctx: Ctx,
   hookName: string,
   command: string,
   _options: UpdateHookOptions = {},
@@ -817,11 +819,11 @@ export async function updateHook(
   }
 
   await setConfig(configKey, command, Deno.cwd());
-  console.log(`Updated hook ${validHookName}: ${command}`);
+  ctx.logger.info(`Updated hook ${validHookName}: ${command}`);
 }
 
 export async function deleteHook(
-  _ctx: Ctx,
+  ctx: Ctx,
   hookName: string,
 ): Promise<void> {
   const validHookName = validateHookName(hookName);
@@ -834,7 +836,7 @@ export async function deleteHook(
   }
 
   await unsetConfig(configKey, Deno.cwd());
-  console.log(`Deleted hook ${validHookName}`);
+  ctx.logger.info(`Deleted hook ${validHookName}`);
 }
 
 interface ExecuteHookOptions {
@@ -883,30 +885,30 @@ export async function executeHookCommand(
   });
 
   if (dryRun) {
-    console.log("🔍 DRY RUN - What would be executed:");
-    console.log("");
-    console.log(`🎣 Hook: ${validHookName}`);
-    console.log(`   - Command: ${hookCommand}`);
-    console.log(
+    ctx.logger.info("🔍 DRY RUN - What would be executed:");
+    ctx.logger.info("");
+    ctx.logger.info(`🎣 Hook: ${validHookName}`);
+    ctx.logger.info(`   - Command: ${hookCommand}`);
+    ctx.logger.info(
       `   - Worktree: ${targetWorktree.branch} (${targetWorktree.path})`,
     );
-    console.log(`   - Environment variables:`);
+    ctx.logger.info(`   - Environment variables:`);
     for (const [key, value] of Object.entries(env)) {
-      console.log(`     ${key}=${value}`);
+      ctx.logger.info(`     ${key}=${value}`);
     }
-    console.log("");
-    console.log("💡 Run without --dry-run to execute the hook");
+    ctx.logger.info("");
+    ctx.logger.info("💡 Run without --dry-run to execute the hook");
     return;
   }
 
-  console.log(
+  ctx.logger.info(
     `Executing hook ${validHookName} for worktree ${targetWorktree.branch}...`,
   );
   await executeHook(ctx, validHookName, hookCommand, {
     env,
     cwd: targetWorktree.path,
   });
-  console.log(`Hook ${validHookName} executed successfully`);
+  ctx.logger.info(`Hook ${validHookName} executed successfully`);
 }
 
 interface EnvOptions {
@@ -953,13 +955,13 @@ export async function env(
     if (value === undefined) {
       throw new Error(`Environment variable ${variableName} is not defined`);
     }
-    console.log(value);
+    ctx.logger.info(value);
     return;
   }
 
   // Output all variables
   if (json) {
-    console.log(JSON.stringify(envVars, null, 2));
+    ctx.logger.info(JSON.stringify(envVars, null, 2));
     return;
   }
 
@@ -967,10 +969,10 @@ export async function env(
     // Output in shell format
     for (const [key, value] of Object.entries(envVars)) {
       if (shell === "fish") {
-        console.log(`set -gx ${key} "${value}";`);
+        ctx.logger.info(`set -gx ${key} "${value}";`);
       } else {
         // Default to sh/bash format
-        console.log(`export ${key}="${value}";`);
+        ctx.logger.info(`export ${key}="${value}";`);
       }
     }
     return;
@@ -978,6 +980,6 @@ export async function env(
 
   // Default: simple key=value format
   for (const [key, value] of Object.entries(envVars)) {
-    console.log(`${key}=${value}`);
+    ctx.logger.info(`${key}=${value}`);
   }
 }

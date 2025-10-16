@@ -7,7 +7,7 @@ import type { Config } from "./core.ts";
 export interface Ctx {
   readonly pwd: string;
   readonly createdAt: Date;
-  readonly logger: ContextLogger;
+  readonly logger: Logger;
   readonly command?: string;
   readonly options?: Record<string, unknown>;
 }
@@ -40,55 +40,14 @@ export interface WithData {
   readonly data?: Record<string, unknown>;
 }
 
-export class ContextLogger {
-  private readonly logger: Logger;
-  private readonly level: string;
-
-  constructor(logger: Logger, level: string = "INFO") {
-    this.logger = logger;
-    this.level = level;
-  }
-
-  debug(message: string, ...args: unknown[]): void {
-    if (this.level === "DEBUG") {
-      this.logger.debug(message, ...args);
-    }
-  }
-
-  info(message: string, ...args: unknown[]): void {
-    if (["DEBUG", "INFO"].includes(this.level)) {
-      this.logger.info(message, ...args);
-    }
-  }
-
-  warn(message: string, ...args: unknown[]): void {
-    if (["DEBUG", "INFO", "WARNING"].includes(this.level)) {
-      this.logger.warn(message, ...args);
-    }
-  }
-
-  error(message: string, ...args: unknown[]): void {
-    this.logger.error(message, ...args);
-  }
-
-  critical(message: string, ...args: unknown[]): void {
-    this.logger.critical(message, ...args);
-  }
-
-  withLevel(level: string): ContextLogger {
-    return new ContextLogger(this.logger, level);
-  }
-}
-
 export function createContext(
   pwd: string,
   options: {
     readonly command?: string;
     readonly options?: Record<string, unknown>;
-    readonly logLevel?: string;
   } = {},
 ): Ctx {
-  const logger = new ContextLogger(getLogger(), options.logLevel || "INFO");
+  const logger = getLogger();
 
   return {
     pwd,
@@ -159,9 +118,8 @@ export function withData<T extends Ctx>(
   };
 }
 
-export function withLogLevel<T extends Ctx>(ctx: T, level: string): T {
-  return {
-    ...ctx,
-    logger: ctx.logger.withLevel(level),
-  };
+export function withLogLevel<T extends Ctx>(ctx: T, _level: string): T {
+  // The logger level is managed globally by the Deno logging system
+  // This function is kept for compatibility but doesn't need to do anything
+  return ctx;
 }
