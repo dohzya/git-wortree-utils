@@ -807,8 +807,8 @@ export async function main(ctx: Ctx): Promise<void> {
     const commandName = args[commandIndex];
     const commandArgs = args.slice(commandIndex + 1);
 
-    // Parse global options
-    const globalParsed = parseArgs(globalArgs, {
+    // Parse global options from before the command
+    const globalParsedBefore = parseArgs(globalArgs, {
       boolean: ["help", "version", "verbose", "debug", "no-wezterm"],
       alias: { help: "h", version: "V", verbose: "v" },
       stopEarly: true,
@@ -820,13 +820,36 @@ export async function main(ctx: Ctx): Promise<void> {
       },
     });
 
+    // Parse global options from after the command
+    const globalParsedAfter = parseArgs(commandArgs, {
+      boolean: ["help", "version", "verbose", "debug", "no-wezterm"],
+      alias: { help: "h", version: "V", verbose: "v" },
+      stopEarly: true,
+      unknown: (_arg) => {
+        // Don't throw error for unknown options, let the command handle them
+        return true;
+      },
+    });
+
+    // Merge global options (after takes precedence)
     const globalOptions: GlobalOptions = {
-      help: globalParsed.help,
-      version: globalParsed.version,
-      verbose: globalParsed.verbose,
-      debug: globalParsed.debug,
-      noWezterm: globalParsed["no-wezterm"],
+      help: globalParsedBefore.help || globalParsedAfter.help,
+      version: globalParsedBefore.version || globalParsedAfter.version,
+      verbose: globalParsedBefore.verbose || globalParsedAfter.verbose,
+      debug: globalParsedBefore.debug || globalParsedAfter.debug,
+      noWezterm: globalParsedBefore["no-wezterm"] ||
+        globalParsedAfter["no-wezterm"],
     };
+
+    // Filter out global options from command args
+    const filteredCommandArgs = commandArgs.filter((arg) => {
+      if (arg === "--help" || arg === "-h") return false;
+      if (arg === "--version" || arg === "-V") return false;
+      if (arg === "--verbose" || arg === "-v") return false;
+      if (arg === "--debug") return false;
+      if (arg === "--no-wezterm") return false;
+      return true;
+    });
 
     // Setup logging and enrich context
     let enrichedCtx = ctx;
@@ -874,7 +897,7 @@ export async function main(ctx: Ctx): Promise<void> {
       throw new Error(`Unknown command: ${commandName}`);
     }
 
-    await command.execute(enrichedCtx, commandArgs, globalOptions);
+    await command.execute(enrichedCtx, filteredCommandArgs, globalOptions);
   } catch (error) {
     console.error(
       red(`Error: ${error instanceof Error ? error.message : String(error)}`),
