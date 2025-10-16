@@ -400,14 +400,20 @@ EXAMPLES:
       return;
     }
 
-    if (parsed._.length === 0) {
+    // Handle arguments after -- separately
+    let commandArgs = parsed._;
+    if (parsed["--"] && parsed["--"].length > 0) {
+      commandArgs = parsed["--"];
+    }
+
+    if (commandArgs.length === 0) {
       throw new Error("run requires a command");
     }
 
     const repoInfo = await detectRepo(ctx);
     const config = await loadConfig(repoInfo);
     const enrichedCtx = withConfig(withRepoInfo(ctx, repoInfo), config);
-    await run(enrichedCtx, parsed._.join(" "), {
+    await run(enrichedCtx, commandArgs.join(" "), {
       worktree: parsed.worktree,
     });
   },
