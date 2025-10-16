@@ -1,7 +1,7 @@
 // Copyright 2024 git-worktree-utils authors. All rights reserved. MIT license.
 
 import { $ } from "dax";
-import { basename, dirname, join } from "@std/path";
+import { basename, dirname, join, resolve } from "@std/path";
 import { copy } from "@std/fs";
 import type { RepoInfo, WorktreeInfo } from "./git.ts";
 import type { Ctx } from "./ctx.ts";
@@ -116,9 +116,9 @@ export function buildEnvVars(
   const { worktreeInfo, repoInfo, projectName } = options;
 
   const env: Record<string, string> = {
-    GIT_WT_ROOT: repoInfo.root,
-    GIT_WT_MAIN_PATH: repoInfo.mainPath,
-    GIT_WT_WORKTREE_PATH: worktreeInfo.path,
+    GIT_WT_ROOT: resolve(repoInfo.root),
+    GIT_WT_MAIN_PATH: resolve(repoInfo.mainPath),
+    GIT_WT_WORKTREE_PATH: resolve(worktreeInfo.path),
     GIT_WT_BRANCH: worktreeInfo.branch,
     GIT_WT_IS_MAIN: worktreeInfo.isMain ? "true" : "false",
     GIT_WT_IS_BARE: repoInfo.isBare ? "true" : "false",

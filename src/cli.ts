@@ -190,7 +190,7 @@ EXAMPLES:
       throw new Error(`convert does not accept positional arguments`);
     }
 
-    const repoInfo = await detectRepo(ctx);
+    const repoInfo = await detectRepo(ctx, Deno.cwd());
     const enrichedCtx = withRepoInfo(ctx, repoInfo);
     await convert(enrichedCtx, {
       bare: parsed.bare,
@@ -249,7 +249,7 @@ EXAMPLES:
       throw new Error(`create accepts at most 1 positional argument (branch)`);
     }
 
-    const repoInfo = await detectRepo(ctx);
+    const repoInfo = await detectRepo(ctx, Deno.cwd());
     const config = await loadConfig(repoInfo);
     const enrichedCtx = withConfig(withRepoInfo(ctx, repoInfo), config);
     await create(enrichedCtx, parsed._[0] as string, {
@@ -303,7 +303,7 @@ EXAMPLES:
 
     const branch = parsed._[0] as string;
     if (branch) {
-      const repoInfo = await detectRepo(ctx);
+      const repoInfo = await detectRepo(ctx, Deno.cwd());
       const config = await loadConfig(repoInfo);
       const enrichedCtx = withConfig(withRepoInfo(ctx, repoInfo), config);
       await open(enrichedCtx, branch, {
@@ -357,7 +357,7 @@ EXAMPLES:
       throw new Error(`remove accepts at most 1 positional argument (branch)`);
     }
 
-    const repoInfo = await detectRepo(ctx);
+    const repoInfo = await detectRepo(ctx, Deno.cwd());
     const config = await loadConfig(repoInfo);
     const enrichedCtx = withConfig(withRepoInfo(ctx, repoInfo), config);
     await remove(enrichedCtx, parsed._[0] as string | undefined, {
@@ -423,7 +423,7 @@ EXAMPLES:
       commandString = commandArgs.join(" ");
     }
 
-    const repoInfo = await detectRepo(ctx);
+    const repoInfo = await detectRepo(ctx, Deno.cwd());
     const config = await loadConfig(repoInfo);
     const enrichedCtx = withConfig(withRepoInfo(ctx, repoInfo), config);
     await run(enrichedCtx, commandString, {
@@ -690,7 +690,7 @@ EXAMPLES:
 
     const hookName = parsed._[0] as string;
 
-    const repoInfo = await detectRepo(ctx);
+    const repoInfo = await detectRepo(ctx, Deno.cwd());
     const config = await loadConfig(repoInfo);
     const enrichedCtx = withConfig(withRepoInfo(ctx, repoInfo), config);
     await executeHookCommand(enrichedCtx, hookName, {
@@ -839,7 +839,7 @@ USAGE IN SCRIPTS:
 
     const variableName = parsed._[0] as string | undefined;
 
-    const repoInfo = await detectRepo(ctx);
+    const repoInfo = await detectRepo(ctx, Deno.cwd());
     const config = await loadConfig(repoInfo);
     const enrichedCtx = withConfig(withRepoInfo(ctx, repoInfo), config);
 
@@ -856,6 +856,7 @@ const commands: Record<string, CliCommand> = {
   init: initCommand,
   convert: convertCommand,
   create: createCommand,
+  delete: removeCommand,
   env: envCommand,
   hooks: hooksCommand,
   list: listCommand,
@@ -918,6 +919,7 @@ COMMANDS:
         -h, --help               Show help
 
     remove [branch]              Remove a worktree (current worktree if no branch specified)
+    delete [branch]              Alias for remove
         -f, --force              Force removal
         -k, --keep-branch        Keep the branch
         -h, --help               Show help
@@ -1022,7 +1024,7 @@ export async function main(ctx: Ctx): Promise<void> {
     // Setup logging and enrich context
     let enrichedCtx = ctx;
     if (globalOptions.debug) {
-      await setup({
+      setup({
         handlers: {
           console: new ConsoleHandler("DEBUG"),
         },
@@ -1035,7 +1037,7 @@ export async function main(ctx: Ctx): Promise<void> {
       });
       enrichedCtx = withLogLevel(enrichedCtx, "DEBUG");
     } else if (globalOptions.verbose) {
-      await setup({
+      setup({
         handlers: {
           console: new ConsoleHandler("INFO"),
         },

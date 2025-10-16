@@ -1,11 +1,12 @@
 // Copyright 2024 git-worktree-utils authors. All rights reserved. MIT license.
 
-import { join, relative } from "@std/path";
+import { join, relative, resolve } from "@std/path";
 import {
   branchExists,
   cloneRepo,
   createInitialCommit,
   createWorktree,
+  deleteBranch,
   detectRepo,
   getConfig,
   getCurrentBranch,
@@ -34,6 +35,7 @@ import {
   getProjectName,
 } from "./system.ts";
 import type { Ctx, WithConfig, WithRepoInfo } from "./ctx.ts";
+import $ from "dax";
 
 export interface Config {
   readonly projectName: string;
@@ -44,6 +46,7 @@ export interface Config {
     readonly "before-open"?: string;
     readonly "after-open"?: string;
     readonly "before-remove"?: string;
+    readonly "after-remove"?: string;
   };
   readonly weztermEnabled: boolean;
   readonly mainBranch: string;
@@ -113,31 +116,63 @@ const VALID_HOOKS = [
   "before-open",
   "after-open",
   "before-remove",
+  "after-remove",
 ] as const;
 
 type HookName = typeof VALID_HOOKS[number];
 
 export async function loadConfig(repoInfo: RepoInfo): Promise<Config> {
-  const projectName = await getConfig("worktree-utils.project.name") ||
+  const projectName =
+    await getConfig("worktree-utils.project.name", {}, repoInfo.mainPath) ||
     getProjectName(repoInfo);
-  const filesToCopyStr = await getConfig("worktree-utils.files-to-copy") || "";
+  const filesToCopyStr =
+    await getConfig("worktree-utils.files-to-copy", {}, repoInfo.mainPath) ||
+    "";
   const filesToCopy = filesToCopyStr
     ? filesToCopyStr.split(",").map((s) => s.trim())
     : [];
 
   const hooks = {
-    "before-create": await getConfig("worktree-utils.hook.before-create"),
-    "after-create": await getConfig("worktree-utils.hook.after-create"),
-    "before-open": await getConfig("worktree-utils.hook.before-open"),
-    "after-open": await getConfig("worktree-utils.hook.after-open"),
-    "before-remove": await getConfig("worktree-utils.hook.before-remove"),
+    "before-create": await getConfig(
+      "worktree-utils.hook.before-create",
+      {},
+      repoInfo.mainPath,
+    ),
+    "after-create": await getConfig(
+      "worktree-utils.hook.after-create",
+      {},
+      repoInfo.mainPath,
+    ),
+    "before-open": await getConfig(
+      "worktree-utils.hook.before-open",
+      {},
+      repoInfo.mainPath,
+    ),
+    "after-open": await getConfig(
+      "worktree-utils.hook.after-open",
+      {},
+      repoInfo.mainPath,
+    ),
+    "before-remove": await getConfig(
+      "worktree-utils.hook.before-remove",
+      {},
+      repoInfo.mainPath,
+    ),
+    "after-remove": await getConfig(
+      "worktree-utils.hook.after-remove",
+      {},
+      repoInfo.mainPath,
+    ),
   };
 
   const weztermEnabled = (await getConfig("worktree-utils.wezterm.enabled", {
     defaultValue: "true",
-  })) === "true";
-  const mainBranch =
-    await getConfig("init.defaultBranch", { defaultValue: "main" }) || "main";
+  }, repoInfo.mainPath)) === "true";
+  const mainBranch = await getConfig(
+    "init.defaultBranch",
+    { defaultValue: "main" },
+    repoInfo.mainPath,
+  ) || "main";
 
   return {
     projectName,
@@ -161,7 +196,9 @@ async function executeHook(
 ): Promise<void> {
   if (!hook) return;
 
-  console.log(`Executing ${hookName} hook...`);
+  console.log(
+    `Executing ${hookName} hook in ${options.cwd || "current directory"}...`,
+  );
   await executeWithEnv(ctx, hook, options);
 }
 
@@ -169,9 +206,9 @@ async function calculateWorktreePath(
   branch: string,
   repoInfo: RepoInfo,
 ): Promise<string> {
-  const currentPath = await getCurrentWorktreePath();
+  const currentPath = await getCurrentWorktreePath(repoInfo.mainPath);
   const relativePath = relative(currentPath, repoInfo.root);
-  return join(relativePath || "../", branch);
+  return resolve(join(relativePath || "../", branch));
 }
 
 export async function clone(
@@ -181,12 +218,12 @@ export async function clone(
 ): Promise<void> {
   const { bare = false, path } = options;
 
-  await cloneRepo(url, path, bare);
+  await cloneRepo(url, Deno.cwd(), path, bare);
 
   if (path) {
     Deno.chdir(path);
   }
-  const repoInfo = await detectRepo(ctx);
+  const repoInfo = await detectRepo(ctx, Deno.cwd());
   await setupConfig(ctx, repoInfo, bare);
 }
 
@@ -203,20 +240,26 @@ export async function init(ctx: Ctx, options: InitOptions = {}): Promise<void> {
     const mainPath = join(repoName, "main");
 
     ctx.logger.debug(`Creating bare repo at: ${barePath}`);
-    await initRepo(barePath, true);
+    await initRepo(barePath, true, Deno.cwd());
 
-    await setConfigWithGitDir(barePath, "user.name", "Git Worktree Utils");
+    await setConfigWithGitDir(
+      barePath,
+      "user.name",
+      "Git Worktree Utils",
+      Deno.cwd(),
+    );
     await setConfigWithGitDir(
       barePath,
       "user.email",
       "git-worktree-utils@localhost",
+      Deno.cwd(),
     );
 
     ctx.logger.debug(`Creating main worktree at: ${mainPath}`);
-    await createWorktree(ctx, "main", { path: mainPath });
+    await createWorktree(ctx, "main", { path: mainPath }, Deno.cwd());
 
     ctx.logger.debug(`Creating initial commit in worktree`);
-    await createInitialCommit(mainPath);
+    await createInitialCommit(mainPath, Deno.cwd());
 
     Deno.chdir(mainPath);
   } else {
@@ -224,12 +267,12 @@ export async function init(ctx: Ctx, options: InitOptions = {}): Promise<void> {
     const mainPath = join(repoName, "main");
 
     ctx.logger.debug(`Creating classic repo at: ${mainPath}`);
-    await initRepo(mainPath, false);
+    await initRepo(mainPath, false, Deno.cwd());
 
     Deno.chdir(mainPath);
   }
 
-  const repoInfo = await detectRepo(ctx);
+  const repoInfo = await detectRepo(ctx, Deno.cwd());
   await setupConfig(ctx, repoInfo, bare, project);
 }
 
@@ -237,7 +280,7 @@ export async function convert(
   ctx: Ctx & WithRepoInfo,
   options: ConvertOptions = {},
 ): Promise<void> {
-  if (!(await isGitRepo())) {
+  if (!(await isGitRepo(Deno.cwd()))) {
     throw new Error("Not in a git repository");
   }
 
@@ -302,8 +345,12 @@ async function setupConfig(
 
   ctx.logger.debug(`Setting up config, project name: ${finalProjectName}`);
 
-  await setConfig("worktree-utils.project.name", finalProjectName);
-  await setConfig("worktree-utils.wezterm.enabled", "true");
+  await setConfig(
+    "worktree-utils.project.name",
+    finalProjectName,
+    repoInfo.mainPath,
+  );
+  await setConfig("worktree-utils.wezterm.enabled", "true", repoInfo.mainPath);
 }
 
 export async function create(
@@ -322,23 +369,22 @@ export async function create(
 
   let baseBranch = from;
   if (!baseBranch) {
-    const currentBranch = await getCurrentBranch();
+    const currentBranch = await getCurrentBranch(ctx.repoInfo.mainPath);
     baseBranch = currentBranch || ctx.config.mainBranch;
   }
 
   ctx.logger.debug(`Base branch: ${baseBranch}`);
 
-  const localExists = await branchExists(branch);
-  const remoteExists = await remoteBranchExists(branch);
+  const localExists = await branchExists(branch, ctx.repoInfo.mainPath);
+  const remoteExists = await remoteBranchExists(branch, ctx.repoInfo.mainPath);
 
   if (localExists) {
     throw new Error(`Branch ${branch} already exists locally`);
   }
 
-  let worktreePath = path;
-  if (!worktreePath) {
-    worktreePath = await calculateWorktreePath(branch, ctx.repoInfo);
-  }
+  const worktreePath = path
+    ? resolve(path)
+    : await calculateWorktreePath(branch, ctx.repoInfo);
 
   if (dryRun) {
     console.log("🔍 DRY RUN - What would be done:");
@@ -377,14 +423,14 @@ export async function create(
     console.log("💡 Run without --dry-run to create the worktree");
     return;
   }
-  const currentPath = await getCurrentWorktreePath();
-  const beforeCreateEnv = buildEnvVars({
-    worktreeInfo: { path: currentPath, branch, isMain: false },
-    repoInfo: ctx.repoInfo,
-    projectName: ctx.config.projectName,
-  });
+  const currentPath = await getCurrentWorktreePath(ctx.repoInfo.mainPath);
 
   if (ctx.config.hooks["before-create"]) {
+    const beforeCreateEnv = buildEnvVars({
+      worktreeInfo: { path: currentPath, branch, isMain: false },
+      repoInfo: ctx.repoInfo,
+      projectName: ctx.config.projectName,
+    });
     await executeHook(
       ctx,
       "before-create",
@@ -399,34 +445,31 @@ export async function create(
       from: `origin/${branch}`,
       path: worktreePath,
       force,
-    });
+    }, ctx.repoInfo.mainPath);
   } else {
     ctx.logger.debug(`Creating branch from ${baseBranch}`);
     await createWorktree(ctx, branch, {
       from: baseBranch,
       path: worktreePath,
       force,
-    });
+    }, ctx.repoInfo.mainPath);
   }
 
+  await $`ls`.cwd(worktreePath).stdout("inherit").stderr("inherit");
+
   if (ctx.config.filesToCopy.length > 0) {
-    const currentWorktree = await getCurrentWorktreePath();
+    const currentWorktree = await getCurrentWorktreePath(ctx.repoInfo.mainPath);
     await copyFiles(currentWorktree, worktreePath, {
       patterns: ctx.config.filesToCopy,
     });
   }
-  const afterCreateEnv = buildEnvVars({
-    worktreeInfo: { path: worktreePath, branch, isMain: false },
-    repoInfo: ctx.repoInfo,
-    projectName: ctx.config.projectName,
-  });
-
-  const shouldUseWezterm = !noWezterm && ctx.config.weztermEnabled &&
-    isWezterm() &&
-    await isWeztermAvailable();
 
   if (ctx.config.hooks["after-create"]) {
-    // Execute after-create hook in current tab first
+    const afterCreateEnv = buildEnvVars({
+      worktreeInfo: { path: worktreePath, branch, isMain: false },
+      repoInfo: ctx.repoInfo,
+      projectName: ctx.config.projectName,
+    });
     await executeHook(
       ctx,
       "after-create",
@@ -435,8 +478,10 @@ export async function create(
     );
   }
 
+  const shouldUseWezterm = !noWezterm && ctx.config.weztermEnabled &&
+    isWezterm() &&
+    await isWeztermAvailable();
   if (shouldUseWezterm) {
-    // Create WezTerm tab after hook execution
     await createTab(worktreePath);
   }
 
@@ -448,7 +493,7 @@ export async function list(ctx: Ctx, options: ListOptions = {}): Promise<void> {
 
   ctx.logger.debug(`Listing worktrees, json: ${json}`);
 
-  const worktrees = await getWorktrees(ctx);
+  const worktrees = await getWorktrees(ctx, Deno.cwd());
 
   if (json) {
     console.log(JSON.stringify(worktrees, null, 2));
@@ -468,13 +513,13 @@ export async function open(
 ): Promise<void> {
   const { create: shouldCreate = false, noWezterm = false } = options;
 
-  const worktrees = await getWorktrees(ctx);
+  const worktrees = await getWorktrees(ctx, Deno.cwd());
   const worktree = worktrees.find((wt) => wt.branch === branch);
 
   if (!worktree) {
     if (shouldCreate) {
       await create(ctx, branch, { noWezterm: true });
-      const newWorktrees = await getWorktrees(ctx);
+      const newWorktrees = await getWorktrees(ctx, Deno.cwd());
       const newWorktree = newWorktrees.find((wt) => wt.branch === branch);
       if (newWorktree) {
         await open(ctx, branch, { noWezterm });
@@ -484,7 +529,7 @@ export async function open(
       throw new Error(`Worktree for branch ${branch} not found`);
     }
   }
-  const currentPath = await getCurrentWorktreePath();
+  const currentPath = await getCurrentWorktreePath(Deno.cwd());
   const beforeOpenEnv = buildEnvVars({
     worktreeInfo: { path: currentPath, branch, isMain: false },
     repoInfo: ctx.repoInfo,
@@ -532,14 +577,14 @@ export async function remove(
   let targetBranch = branch;
   if (!targetBranch) {
     // No branch specified, use current worktree
-    const currentBranch = await getCurrentBranch();
+    const currentBranch = await getCurrentBranch(Deno.cwd());
     if (!currentBranch) {
       throw new Error("Not in a git repository or no current branch");
     }
     targetBranch = currentBranch;
   }
 
-  const worktrees = await getWorktrees(ctx);
+  const worktrees = await getWorktrees(ctx, Deno.cwd());
   const worktree = worktrees.find((wt) => wt.branch === targetBranch);
 
   if (!worktree) {
@@ -564,6 +609,14 @@ export async function remove(
       );
     }
 
+    if (ctx.config.hooks["after-remove"]) {
+      console.log(
+        `   - After-remove hook: ${
+          ctx.config.hooks["after-remove"]
+        } (in main worktree)`,
+      );
+    }
+
     console.log("");
     console.log("💡 Run without --dry-run to remove the worktree");
     return;
@@ -584,12 +637,38 @@ export async function remove(
     );
   }
 
-  await removeWorktree(worktree.path, { force, keepBranch });
+  // Remove worktree but keep branch for now
+  await removeWorktree(
+    worktree.path,
+    { force, keepBranch: true },
+    ctx.repoInfo.mainPath,
+  );
+
+  // Delete branch in main worktree if not keeping it
+  if (!keepBranch) {
+    await deleteBranch(targetBranch, ctx.repoInfo.mainPath);
+  }
+
+  // Execute after-remove hook in main worktree
+  const afterRemoveEnv = buildEnvVars({
+    worktreeInfo: worktree,
+    repoInfo: ctx.repoInfo,
+    projectName: ctx.config.projectName,
+  });
+
+  if (ctx.config.hooks["after-remove"]) {
+    await executeHook(
+      ctx,
+      "after-remove",
+      ctx.config.hooks["after-remove"],
+      { env: afterRemoveEnv, cwd: ctx.repoInfo.mainPath },
+    );
+  }
 
   console.log(`Removed worktree ${targetBranch}`);
 
   // Check if we're in the worktree that was just removed
-  const currentPath = await getCurrentWorktreePath();
+  const currentPath = await getCurrentWorktreePath(Deno.cwd());
   const shouldCloseTab = currentPath === worktree.path;
 
   if (
@@ -611,15 +690,15 @@ export async function run(
   let targetWorktree: WorktreeInfo;
 
   if (worktree) {
-    const worktrees = await getWorktrees(ctx);
+    const worktrees = await getWorktrees(ctx, Deno.cwd());
     const found = worktrees.find((wt) => wt.branch === worktree);
     if (!found) {
       throw new Error(`Worktree for branch ${worktree} not found`);
     }
     targetWorktree = found;
   } else {
-    const currentPath = await getCurrentWorktreePath();
-    const worktrees = await getWorktrees(ctx);
+    const currentPath = await getCurrentWorktreePath(Deno.cwd());
+    const worktrees = await getWorktrees(ctx, Deno.cwd());
     const found = worktrees.find((wt) => wt.path === currentPath);
     if (!found) {
       throw new Error("Not in a worktree directory");
@@ -657,7 +736,7 @@ export async function listHooks(
 
   for (const hookName of VALID_HOOKS) {
     const configKey = `worktree-utils.hook.${hookName}`;
-    const command = await getConfig(configKey);
+    const command = await getConfig(configKey, {}, Deno.cwd());
     hooks[hookName] = command || null;
   }
 
@@ -704,7 +783,7 @@ export async function createHook(
   const validHookName = validateHookName(hookName);
   const configKey = `worktree-utils.hook.${validHookName}`;
 
-  await setConfig(configKey, command);
+  await setConfig(configKey, command, Deno.cwd());
   console.log(`Created hook ${validHookName}: ${command}`);
 }
 
@@ -718,14 +797,14 @@ export async function updateHook(
   const configKey = `worktree-utils.hook.${validHookName}`;
 
   // Check if hook exists
-  const existingCommand = await getConfig(configKey);
+  const existingCommand = await getConfig(configKey, {}, Deno.cwd());
   if (!existingCommand) {
     throw new Error(
       `Hook ${validHookName} does not exist. Use 'create' to create a new hook.`,
     );
   }
 
-  await setConfig(configKey, command);
+  await setConfig(configKey, command, Deno.cwd());
   console.log(`Updated hook ${validHookName}: ${command}`);
 }
 
@@ -737,12 +816,12 @@ export async function deleteHook(
   const configKey = `worktree-utils.hook.${validHookName}`;
 
   // Check if hook exists
-  const existingCommand = await getConfig(configKey);
+  const existingCommand = await getConfig(configKey, {}, Deno.cwd());
   if (!existingCommand) {
     throw new Error(`Hook ${validHookName} does not exist`);
   }
 
-  await unsetConfig(configKey);
+  await unsetConfig(configKey, Deno.cwd());
   console.log(`Deleted hook ${validHookName}`);
 }
 
@@ -761,7 +840,7 @@ export async function executeHookCommand(
   const configKey = `worktree-utils.hook.${validHookName}`;
 
   // Check if hook exists
-  const hookCommand = await getConfig(configKey);
+  const hookCommand = await getConfig(configKey, {}, Deno.cwd());
   if (!hookCommand) {
     throw new Error(`Hook ${validHookName} does not exist`);
   }
@@ -769,15 +848,15 @@ export async function executeHookCommand(
   let targetWorktree: WorktreeInfo;
 
   if (worktree) {
-    const worktrees = await getWorktrees(ctx);
+    const worktrees = await getWorktrees(ctx, Deno.cwd());
     const found = worktrees.find((wt) => wt.branch === worktree);
     if (!found) {
       throw new Error(`Worktree for branch ${worktree} not found`);
     }
     targetWorktree = found;
   } else {
-    const currentPath = await getCurrentWorktreePath();
-    const worktrees = await getWorktrees(ctx);
+    const currentPath = await getCurrentWorktreePath(Deno.cwd());
+    const worktrees = await getWorktrees(ctx, Deno.cwd());
     const found = worktrees.find((wt) => wt.path === currentPath);
     if (!found) {
       throw new Error("Not in a worktree directory");
@@ -834,15 +913,15 @@ export async function env(
   let targetWorktree: WorktreeInfo;
 
   if (worktree) {
-    const worktrees = await getWorktrees(ctx);
+    const worktrees = await getWorktrees(ctx, Deno.cwd());
     const found = worktrees.find((wt) => wt.branch === worktree);
     if (!found) {
       throw new Error(`Worktree for branch ${worktree} not found`);
     }
     targetWorktree = found;
   } else {
-    const currentPath = await getCurrentWorktreePath();
-    const worktrees = await getWorktrees(ctx);
+    const currentPath = await getCurrentWorktreePath(Deno.cwd());
+    const worktrees = await getWorktrees(ctx, Deno.cwd());
     const found = worktrees.find((wt) => wt.path === currentPath);
     if (!found) {
       throw new Error("Not in a worktree directory");

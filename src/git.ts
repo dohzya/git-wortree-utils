@@ -1,7 +1,7 @@
 // Copyright 2024 git-worktree-utils authors. All rights reserved. MIT license.
 
 import { $ } from "dax";
-import { basename, dirname, join } from "@std/path";
+import { basename, dirname, join, resolve } from "@std/path";
 import type { Ctx } from "./ctx.ts";
 
 export interface WorktreeInfo {
@@ -35,25 +35,33 @@ interface RemoveWorktreeOptions {
 export async function getConfig(
   key: string,
   options: GetConfigOptions = {},
+  cwd: string,
 ): Promise<string | undefined> {
   try {
-    const result = await $`git config --get ${key}`.quiet();
+    const result = await $`git config --get ${key}`.quiet().cwd(cwd);
     return result.stdout.trim() || options.defaultValue;
   } catch {
     return options.defaultValue;
   }
 }
 
-export async function setConfig(key: string, value: string): Promise<void> {
-  await $`git config ${key} ${value}`;
+export async function setConfig(
+  key: string,
+  value: string,
+  cwd: string,
+): Promise<void> {
+  await $`git config ${key} ${value}`.cwd(cwd);
 }
 
-export async function unsetConfig(key: string): Promise<void> {
-  await $`git config --unset ${key}`.quiet();
+export async function unsetConfig(key: string, cwd: string): Promise<void> {
+  await $`git config --unset ${key}`.quiet().cwd(cwd);
 }
 
-export async function getWorktrees(ctx: Ctx): Promise<WorktreeInfo[]> {
-  const result = await $`git worktree list --porcelain`.quiet();
+export async function getWorktrees(
+  ctx: Ctx,
+  cwd: string,
+): Promise<WorktreeInfo[]> {
+  const result = await $`git worktree list --porcelain`.quiet().cwd(cwd);
   const lines = result.stdout.trim().split("\n");
   ctx.logger.debug(`Git worktree list output: ${result.stdout}`);
 
@@ -81,7 +89,7 @@ export async function getWorktrees(ctx: Ctx): Promise<WorktreeInfo[]> {
     worktrees.push(currentWorktree as WorktreeInfo);
   }
 
-  const repoInfo = await detectRepo(ctx);
+  const repoInfo = await detectRepo(ctx, cwd);
   for (const worktree of worktrees) {
     worktree.isMain = worktree.path === repoInfo.mainPath;
   }
@@ -95,6 +103,7 @@ export async function createWorktree(
   ctx: Ctx,
   branch: string,
   options: CreateWorktreeOptions = {},
+  cwd: string,
 ): Promise<string> {
   const args = ["worktree", "add"];
 
@@ -115,7 +124,7 @@ export async function createWorktree(
   ctx.logger.debug(`Executing: git ${args.join(" ")}`);
 
   try {
-    const result = await $`git ${args}`.quiet();
+    const result = await $`git ${args}`.quiet().cwd(cwd);
     ctx.logger.debug(`Git output: ${result.stdout.trim()}`);
     return result.stdout.trim();
   } catch (error) {
@@ -128,6 +137,7 @@ export async function createWorktree(
 export async function removeWorktree(
   path: string,
   options: RemoveWorktreeOptions = {},
+  cwd: string,
 ): Promise<void> {
   const args = ["worktree", "remove"];
 
@@ -137,21 +147,23 @@ export async function removeWorktree(
 
   args.push(path);
 
-  await $`git ${args}`;
+  await $`git ${args}`.cwd(cwd);
 
   if (!options.keepBranch) {
     try {
       const branchName = basename(path);
-      await $`git branch -D ${branchName}`.quiet();
+      await $`git branch -D ${branchName}`.quiet().cwd(cwd);
     } catch {
       // Branch might not exist or be protected, ignore
     }
   }
 }
 
-export async function getCurrentBranch(): Promise<string | undefined> {
+export async function getCurrentBranch(
+  cwd: string,
+): Promise<string | undefined> {
   try {
-    const result = await $`git branch --show-current`.quiet();
+    const result = await $`git branch --show-current`.quiet().cwd(cwd);
     return result.stdout.trim() || undefined;
   } catch {
     return undefined;
@@ -160,44 +172,57 @@ export async function getCurrentBranch(): Promise<string | undefined> {
 
 export async function getBranchUpstream(
   branch: string,
+  cwd: string,
 ): Promise<string | undefined> {
   try {
     const result = await $`git rev-parse --abbrev-ref ${branch}@{upstream}`
-      .quiet();
+      .quiet().cwd(cwd);
     return result.stdout.trim() || undefined;
   } catch {
     return undefined;
   }
 }
 
-export async function branchExists(branch: string): Promise<boolean> {
+export async function branchExists(
+  branch: string,
+  cwd: string,
+): Promise<boolean> {
   try {
-    await $`git show-ref --verify --quiet refs/heads/${branch}`;
+    await $`git show-ref --verify --quiet refs/heads/${branch}`.cwd(cwd);
     return true;
   } catch {
     return false;
   }
 }
 
-export async function remoteBranchExists(branch: string): Promise<boolean> {
+export async function remoteBranchExists(
+  branch: string,
+  cwd: string,
+): Promise<boolean> {
   try {
-    await $`git show-ref --verify --quiet refs/remotes/origin/${branch}`;
+    await $`git show-ref --verify --quiet refs/remotes/origin/${branch}`.cwd(
+      cwd,
+    );
     return true;
   } catch {
     return false;
   }
 }
 
-export async function detectRepo(ctx: Ctx): Promise<RepoInfo> {
-  const gitDirResult = await $`git rev-parse --git-dir`.quiet();
+export async function detectRepo(ctx: Ctx, cwd: string): Promise<RepoInfo> {
+  const gitDirResult = await $`git rev-parse --git-dir`.quiet().cwd(cwd);
   const gitDir = gitDirResult.stdout.trim();
   ctx.logger.debug(`Git dir: ${gitDir}`);
 
-  const workTreeResult = await $`git rev-parse --show-toplevel`.quiet();
+  const workTreeResult = await $`git rev-parse --show-toplevel`.quiet().cwd(
+    cwd,
+  );
   const workTreeRoot = workTreeResult.stdout.trim();
   ctx.logger.debug(`Work tree root: ${workTreeRoot}`);
 
-  const isBareResult = await $`git rev-parse --is-bare-repository`.quiet();
+  const isBareResult = await $`git rev-parse --is-bare-repository`.quiet().cwd(
+    cwd,
+  );
   const isBare = isBareResult.stdout.trim() === "true";
   ctx.logger.debug(`Is bare: ${isBare}`);
 
@@ -213,7 +238,7 @@ export async function detectRepo(ctx: Ctx): Promise<RepoInfo> {
     mainPath = join(root, "main");
 
     // Check if we're in the bare.git directory instead of a worktree
-    const currentPath = await getCurrentWorktreePath();
+    const currentPath = await getCurrentWorktreePath(cwd);
     if (currentPath === gitDir || currentPath.endsWith("/bare.git")) {
       throw new Error(
         "Cannot run worktree commands from bare.git directory. " +
@@ -235,7 +260,8 @@ export async function detectRepo(ctx: Ctx): Promise<RepoInfo> {
   ctx.logger.debug(`Root: ${root}, Main path: ${mainPath}`);
 
   const mainBranch =
-    await getConfig("init.defaultBranch", { defaultValue: "main" }) || "main";
+    await getConfig("init.defaultBranch", { defaultValue: "main" }, cwd) ||
+    "main";
 
   return {
     root,
@@ -245,32 +271,37 @@ export async function detectRepo(ctx: Ctx): Promise<RepoInfo> {
   };
 }
 
-export async function getCurrentWorktreePath(): Promise<string> {
-  const result = await $`pwd`.quiet();
-  return result.stdout.trim();
+export async function getCurrentWorktreePath(cwd: string): Promise<string> {
+  const result = await $`pwd`.quiet().cwd(cwd);
+  return resolve(result.stdout.trim());
 }
 
-export async function isGitRepo(): Promise<boolean> {
+export async function isGitRepo(cwd: string): Promise<boolean> {
   try {
-    await $`git rev-parse --git-dir`.quiet();
+    await $`git rev-parse --git-dir`.quiet().cwd(cwd);
     return true;
   } catch {
     return false;
   }
 }
 
-export async function initRepo(path: string, bare = false): Promise<void> {
+export async function initRepo(
+  path: string,
+  bare = false,
+  cwd: string,
+): Promise<void> {
   const args = ["init"];
   if (bare) {
     args.push("--bare");
   }
   args.push(path);
 
-  await $`git ${args}`;
+  await $`git ${args}`.cwd(cwd);
 }
 
 export async function cloneRepo(
   url: string,
+  cwd: string,
   path?: string,
   bare = false,
 ): Promise<void> {
@@ -283,17 +314,29 @@ export async function cloneRepo(
     args.push(path);
   }
 
-  await $`git ${args}`;
+  await $`git ${args}`.cwd(cwd);
 }
 
 export async function setConfigWithGitDir(
   gitDir: string,
   key: string,
   value: string,
+  cwd: string,
 ): Promise<void> {
-  await $`git --git-dir=${gitDir} config ${key} ${value}`;
+  await $`git --git-dir=${gitDir} config ${key} ${value}`.cwd(cwd);
 }
 
-export async function createInitialCommit(path: string): Promise<void> {
-  await $`cd ${path} && git commit --allow-empty -m "Initial commit"`;
+export async function createInitialCommit(
+  path: string,
+  cwd: string,
+): Promise<void> {
+  await $`cd ${path} && git commit --allow-empty -m "Initial commit"`.cwd(cwd);
+}
+
+export async function deleteBranch(branch: string, cwd: string): Promise<void> {
+  try {
+    await $`git branch -d ${branch}`.quiet().cwd(cwd);
+  } catch {
+    // Branch might not exist or be protected, ignore
+  }
 }
