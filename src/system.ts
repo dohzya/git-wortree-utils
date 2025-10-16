@@ -4,6 +4,7 @@ import { $ } from "dax";
 import { basename, dirname, join } from "@std/path";
 import { copy } from "@std/fs";
 import type { RepoInfo, WorktreeInfo } from "./git.ts";
+import type { Ctx } from "./ctx.ts";
 
 interface CopyFilesOptions {
   readonly patterns: string[];
@@ -132,16 +133,15 @@ export function buildEnvVars(
 }
 
 export async function executeWithEnv(
+  ctx: Ctx,
   command: string,
-  env: Record<string, string>,
-  cwd?: string,
+  options: { env: Record<string, string>; cwd?: string },
 ): Promise<void> {
+  const { env, cwd } = options;
+
   // Use dax to execute the command through shell
   // This handles complex commands with quotes, pipes, etc. properly
-  const shell = Deno.build.os === "windows" ? "cmd.exe" : "/bin/sh";
-  const shellFlag = Deno.build.os === "windows" ? "/c" : "-c";
-
-  let daxCommand = $`${shell} ${shellFlag} ${command}`
+  let daxCommand = $.raw`${command}`
     .env({ ...Deno.env.toObject(), ...env })
     .printCommand(false) // Don't print the command, just execute it
     .stdout("inherit") // Allow stdout to be inherited
@@ -151,6 +151,11 @@ export async function executeWithEnv(
   if (cwd) {
     daxCommand = daxCommand.cwd(cwd);
   }
+
+  // Debug logging
+  ctx.logger.debug(`Executing command: ${command}`);
+  ctx.logger.debug(`Working directory: ${cwd || "current"}`);
+  ctx.logger.debug(`Environment variables: ${JSON.stringify(env, null, 2)}`);
 
   const result = await daxCommand;
 

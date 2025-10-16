@@ -12,6 +12,7 @@ import {
   createHook,
   type CreateOptions as _CreateOptions,
   deleteHook,
+  executeHookCommand,
   init,
   list,
   listHooks,
@@ -640,6 +641,64 @@ EXAMPLES:
   },
 };
 
+const hooksExecuteCommand: CliCommand = {
+  usage: () => `
+hooks execute <hook-name>
+
+Execute a specific hook.
+
+OPTIONS:
+    -w, --worktree <branch>  Specify worktree (default: current worktree)
+    --dry-run                Show what would be executed without doing it
+    -h, --help               Show help
+
+EXAMPLES:
+    git-worktree-utils hooks execute after-open
+    git-worktree-utils hooks execute before-create --worktree feature/new-feature
+    git-worktree-utils hooks execute after-open --dry-run
+`,
+
+  execute: async (ctx, args, _globalOptions) => {
+    const parsed = parseArgs(args, {
+      boolean: ["help", "dryRun"],
+      string: ["worktree"],
+      alias: { worktree: "w", dryRun: "dry-run" },
+      "--": true,
+      unknown: (arg) => {
+        if (arg.startsWith("-") && arg !== "--") {
+          throw new Error(`Unknown option for hooks execute: ${arg}`);
+        }
+        return true;
+      },
+    });
+
+    if (parsed.help) {
+      console.log(hooksExecuteCommand.usage());
+      return;
+    }
+
+    if (parsed._.length === 0) {
+      throw new Error("hooks execute requires exactly one hook name");
+    }
+
+    if (parsed._.length > 1) {
+      throw new Error(
+        "hooks execute accepts at most 1 positional argument (hook name)",
+      );
+    }
+
+    const hookName = parsed._[0] as string;
+
+    const repoInfo = await detectRepo(ctx);
+    const config = await loadConfig(repoInfo);
+    const enrichedCtx = withConfig(withRepoInfo(ctx, repoInfo), config);
+    await executeHookCommand(enrichedCtx, hookName, {
+      worktree: parsed.worktree,
+      dryRun: parsed.dryRun,
+    });
+  },
+};
+
 const hooksCommand: CliCommand = {
   usage: () => `
 hooks <subcommand>
@@ -651,6 +710,7 @@ SUBCOMMANDS:
     create <hook-name> <cmd>  Create a new hook
     update <hook-name> <cmd>  Update an existing hook
     delete <hook-name>        Delete a hook
+    execute <hook-name>       Execute a specific hook
 
 OPTIONS:
     -h, --help               Show help
@@ -660,9 +720,10 @@ EXAMPLES:
     git-worktree-utils hooks create after-open "echo 'Yo'"
     git-worktree-utils hooks update after-open "echo 'Updated'"
     git-worktree-utils hooks delete after-open
+    git-worktree-utils hooks execute after-open
 `,
 
-  execute: async (ctx, args, _globalOptions) => {
+  execute: async (ctx, args, globalOptions) => {
     // Parse only help option at the hooks level
     const parsed = parseArgs(args, {
       boolean: ["help"],
@@ -673,6 +734,12 @@ EXAMPLES:
       },
     });
 
+    // Check for global help first
+    if (globalOptions.help) {
+      console.log(hooksCommand.usage());
+      return;
+    }
+
     if (parsed.help) {
       console.log(hooksCommand.usage());
       return;
@@ -680,7 +747,7 @@ EXAMPLES:
 
     if (parsed._.length === 0) {
       throw new Error(
-        "hooks requires a subcommand (list, create, update, delete)",
+        "hooks requires a subcommand (list, create, update, delete, execute)",
       );
     }
 
@@ -689,20 +756,23 @@ EXAMPLES:
 
     switch (subcommand) {
       case "list":
-        await hooksListCommand.execute(ctx, subcommandArgs, _globalOptions);
+        await hooksListCommand.execute(ctx, subcommandArgs, globalOptions);
         break;
       case "create":
-        await hooksCreateCommand.execute(ctx, subcommandArgs, _globalOptions);
+        await hooksCreateCommand.execute(ctx, subcommandArgs, globalOptions);
         break;
       case "update":
-        await hooksUpdateCommand.execute(ctx, subcommandArgs, _globalOptions);
+        await hooksUpdateCommand.execute(ctx, subcommandArgs, globalOptions);
         break;
       case "delete":
-        await hooksDeleteCommand.execute(ctx, subcommandArgs, _globalOptions);
+        await hooksDeleteCommand.execute(ctx, subcommandArgs, globalOptions);
+        break;
+      case "execute":
+        await hooksExecuteCommand.execute(ctx, subcommandArgs, globalOptions);
         break;
       default:
         throw new Error(
-          `Unknown hooks subcommand: ${subcommand}. Valid subcommands are: list, create, update, delete`,
+          `Unknown hooks subcommand: ${subcommand}. Valid subcommands are: list, create, update, delete, execute`,
         );
     }
   },
@@ -755,6 +825,7 @@ COMMANDS:
         create <hook> <cmd>      Create a new hook
         update <hook> <cmd>      Update an existing hook
         delete <hook>            Delete a hook
+        execute <hook>           Execute a specific hook
         -h, --help               Show help
 
     list                         List all worktrees

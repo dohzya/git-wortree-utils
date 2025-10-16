@@ -148,16 +148,21 @@ export async function loadConfig(repoInfo: RepoInfo): Promise<Config> {
   };
 }
 
+interface ExecuteHookInternalOptions {
+  readonly env: Record<string, string>;
+  readonly cwd?: string;
+}
+
 async function executeHook(
+  ctx: Ctx,
   hookName: keyof Config["hooks"],
   hook: string,
-  env: Record<string, string>,
-  cwd?: string,
+  options: ExecuteHookInternalOptions,
 ): Promise<void> {
   if (!hook) return;
 
   console.log(`Executing ${hookName} hook...`);
-  await executeWithEnv(hook, env, cwd);
+  await executeWithEnv(ctx, hook, options);
 }
 
 async function calculateWorktreePath(
@@ -381,10 +386,10 @@ export async function create(
 
   if (ctx.config.hooks["before-create"]) {
     await executeHook(
+      ctx,
       "before-create",
       ctx.config.hooks["before-create"],
-      beforeCreateEnv,
-      currentPath,
+      { env: beforeCreateEnv, cwd: currentPath },
     );
   }
 
@@ -430,10 +435,10 @@ export async function create(
     } else {
       // Execute after-create hook in current tab
       await executeHook(
+        ctx,
         "after-create",
         ctx.config.hooks["after-create"],
-        afterCreateEnv,
-        worktreePath,
+        { env: afterCreateEnv, cwd: worktreePath },
       );
     }
   } else if (shouldUseWezterm) {
@@ -494,10 +499,10 @@ export async function open(
 
   if (ctx.config.hooks["before-open"]) {
     await executeHook(
+      ctx,
       "before-open",
       ctx.config.hooks["before-open"],
-      beforeOpenEnv,
-      currentPath,
+      { env: beforeOpenEnv, cwd: currentPath },
     );
   }
 
@@ -515,10 +520,10 @@ export async function open(
 
   if (ctx.config.hooks["after-open"]) {
     await executeHook(
+      ctx,
       "after-open",
       ctx.config.hooks["after-open"],
-      afterOpenEnv,
-      worktree.path,
+      { env: afterOpenEnv, cwd: worktree.path },
     );
   }
 }
@@ -578,10 +583,10 @@ export async function remove(
 
   if (ctx.config.hooks["before-remove"]) {
     await executeHook(
+      ctx,
       "before-remove",
       ctx.config.hooks["before-remove"],
-      beforeRemoveEnv,
-      worktree.path,
+      { env: beforeRemoveEnv, cwd: worktree.path },
     );
   }
 
@@ -634,7 +639,7 @@ export async function run(
     projectName: ctx.config.projectName,
   });
 
-  await executeWithEnv(command, env, targetWorktree.path);
+  await executeWithEnv(ctx, command, { env, cwd: targetWorktree.path });
 }
 
 function validateHookName(hookName: string): HookName {
@@ -745,4 +750,76 @@ export async function deleteHook(
 
   await unsetConfig(configKey);
   console.log(`Deleted hook ${validHookName}`);
+}
+
+interface ExecuteHookOptions {
+  readonly worktree?: string;
+  readonly dryRun?: boolean;
+}
+
+export async function executeHookCommand(
+  ctx: Ctx & WithRepoInfo & WithConfig,
+  hookName: string,
+  options: ExecuteHookOptions = {},
+): Promise<void> {
+  const { worktree, dryRun = false } = options;
+  const validHookName = validateHookName(hookName);
+  const configKey = `worktree-utils.hook.${validHookName}`;
+
+  // Check if hook exists
+  const hookCommand = await getConfig(configKey);
+  if (!hookCommand) {
+    throw new Error(`Hook ${validHookName} does not exist`);
+  }
+
+  let targetWorktree: WorktreeInfo;
+
+  if (worktree) {
+    const worktrees = await getWorktrees(ctx);
+    const found = worktrees.find((wt) => wt.branch === worktree);
+    if (!found) {
+      throw new Error(`Worktree for branch ${worktree} not found`);
+    }
+    targetWorktree = found;
+  } else {
+    const currentPath = await getCurrentWorktreePath();
+    const worktrees = await getWorktrees(ctx);
+    const found = worktrees.find((wt) => wt.path === currentPath);
+    if (!found) {
+      throw new Error("Not in a worktree directory");
+    }
+    targetWorktree = found;
+  }
+
+  const env = buildEnvVars({
+    worktreeInfo: targetWorktree,
+    repoInfo: ctx.repoInfo,
+    projectName: ctx.config.projectName,
+  });
+
+  if (dryRun) {
+    console.log("🔍 DRY RUN - What would be executed:");
+    console.log("");
+    console.log(`🎣 Hook: ${validHookName}`);
+    console.log(`   - Command: ${hookCommand}`);
+    console.log(
+      `   - Worktree: ${targetWorktree.branch} (${targetWorktree.path})`,
+    );
+    console.log(`   - Environment variables:`);
+    for (const [key, value] of Object.entries(env)) {
+      console.log(`     ${key}=${value}`);
+    }
+    console.log("");
+    console.log("💡 Run without --dry-run to execute the hook");
+    return;
+  }
+
+  console.log(
+    `Executing hook ${validHookName} for worktree ${targetWorktree.branch}...`,
+  );
+  await executeHook(ctx, validHookName, hookCommand, {
+    env,
+    cwd: targetWorktree.path,
+  });
+  console.log(`Hook ${validHookName} executed successfully`);
 }
