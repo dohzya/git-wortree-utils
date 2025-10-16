@@ -154,7 +154,7 @@ export async function removeWorktree(
       const branchName = basename(path);
       await $`git branch -D ${branchName}`.quiet().cwd(cwd);
     } catch {
-      // Branch might not exist or be protected, ignore
+      // Branch might not exist or be protected, ignore silently
     }
   }
 }
@@ -229,12 +229,10 @@ export async function detectRepo(ctx: Ctx, cwd: string): Promise<RepoInfo> {
   let root: string;
   let mainPath: string;
 
-  // Get the default branch name first
   const mainBranch =
     await getConfig("init.defaultBranch", { defaultValue: "main" }, cwd) ||
     "main";
 
-  // Check if we're in a worktree of a bare repository
   const isWorktreeOfBare = gitDir.includes("/worktrees/");
   ctx.logger.debug(`Is worktree of bare: ${isWorktreeOfBare}`);
 
@@ -242,7 +240,6 @@ export async function detectRepo(ctx: Ctx, cwd: string): Promise<RepoInfo> {
     root = dirname(gitDir);
     mainPath = join(root, mainBranch);
 
-    // Check if we're in the bare.git directory instead of a worktree
     const currentPath = await getCurrentWorktreePath(cwd);
     if (currentPath === gitDir || currentPath.endsWith("/bare.git")) {
       throw new Error(
@@ -251,13 +248,10 @@ export async function detectRepo(ctx: Ctx, cwd: string): Promise<RepoInfo> {
       );
     }
   } else if (isWorktreeOfBare) {
-    // We're in a worktree of a bare repository
-    // Extract the bare repo path from the git dir
     const bareRepoPath = gitDir.replace(/\/worktrees\/[^/]+$/, "");
     root = dirname(bareRepoPath);
     mainPath = join(root, mainBranch);
   } else {
-    // Regular non-bare repository
     root = dirname(workTreeRoot);
     mainPath = workTreeRoot;
   }
@@ -338,6 +332,6 @@ export async function deleteBranch(branch: string, cwd: string): Promise<void> {
   try {
     await $`git branch -d ${branch}`.quiet().cwd(cwd);
   } catch {
-    // Branch might not exist or be protected, ignore
+    // Branch might not exist or be protected, ignore silently
   }
 }

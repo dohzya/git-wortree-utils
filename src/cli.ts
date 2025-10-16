@@ -4,6 +4,7 @@ import { parseArgs } from "@std/cli/parse-args";
 import { red } from "@std/fmt/colors";
 import { setup } from "@std/log";
 import { ConsoleHandler } from "@std/log/console-handler";
+import { printRaw } from "./system.ts";
 import {
   clone,
   convert,
@@ -77,7 +78,7 @@ EXAMPLES:
     });
 
     if (parsed.help) {
-      console.log(cloneCommand.usage());
+      printRaw(cloneCommand.usage());
       return;
     }
 
@@ -130,7 +131,7 @@ EXAMPLES:
     });
 
     if (parsed.help) {
-      console.log(initCommand.usage());
+      printRaw(initCommand.usage());
       return;
     }
 
@@ -182,7 +183,7 @@ EXAMPLES:
     });
 
     if (parsed.help) {
-      console.log(convertCommand.usage());
+      printRaw(convertCommand.usage());
       return;
     }
 
@@ -237,7 +238,7 @@ EXAMPLES:
     });
 
     if (parsed.help) {
-      console.log(createCommand.usage());
+      printRaw(createCommand.usage());
       return;
     }
 
@@ -293,7 +294,7 @@ EXAMPLES:
     });
 
     if (parsed.help) {
-      console.log(openCommand.usage());
+      printRaw(openCommand.usage());
       return;
     }
 
@@ -349,7 +350,7 @@ EXAMPLES:
     });
 
     if (parsed.help) {
-      console.log(removeCommand.usage());
+      printRaw(removeCommand.usage());
       return;
     }
 
@@ -398,11 +399,10 @@ EXAMPLES:
     });
 
     if (parsed.help) {
-      console.log(runCommand.usage());
+      printRaw(runCommand.usage());
       return;
     }
 
-    // Handle arguments after -- separately
     let commandArgs = parsed._;
     if (parsed["--"] && parsed["--"].length > 0) {
       commandArgs = parsed["--"];
@@ -412,14 +412,11 @@ EXAMPLES:
       throw new Error("run requires a command");
     }
 
-    // Reconstruct command string while preserving quotes for shell commands
     let commandString: string;
     if (commandArgs.length >= 2 && commandArgs[1] === "-c") {
-      // Shell command with -c flag, preserve the command part in quotes
       const [shell, flag, ...cmdParts] = commandArgs;
       commandString = `${shell} ${flag} "${cmdParts.join(" ")}"`;
     } else {
-      // Regular command
       commandString = commandArgs.join(" ");
     }
 
@@ -461,7 +458,7 @@ EXAMPLES:
     });
 
     if (parsed.help) {
-      console.log(listCommand.usage());
+      printRaw(listCommand.usage());
       return;
     }
 
@@ -504,7 +501,7 @@ EXAMPLES:
     });
 
     if (parsed.help) {
-      console.log(hooksListCommand.usage());
+      printRaw(hooksListCommand.usage());
       return;
     }
 
@@ -546,7 +543,7 @@ EXAMPLES:
     });
 
     if (parsed.help) {
-      console.log(hooksCreateCommand.usage());
+      printRaw(hooksCreateCommand.usage());
       return;
     }
 
@@ -587,7 +584,7 @@ EXAMPLES:
     });
 
     if (parsed.help) {
-      console.log(hooksUpdateCommand.usage());
+      printRaw(hooksUpdateCommand.usage());
       return;
     }
 
@@ -628,7 +625,7 @@ EXAMPLES:
     });
 
     if (parsed.help) {
-      console.log(hooksDeleteCommand.usage());
+      printRaw(hooksDeleteCommand.usage());
       return;
     }
 
@@ -674,7 +671,7 @@ EXAMPLES:
     });
 
     if (parsed.help) {
-      console.log(hooksExecuteCommand.usage());
+      printRaw(hooksExecuteCommand.usage());
       return;
     }
 
@@ -725,24 +722,21 @@ EXAMPLES:
 `,
 
   execute: async (ctx, args, globalOptions) => {
-    // Parse only help option at the hooks level
     const parsed = parseArgs(args, {
       boolean: ["help"],
       stopEarly: true,
       unknown: (_arg) => {
-        // Don't throw error for unknown options, let subcommands handle them
         return true;
       },
     });
 
-    // Check for global help first
     if (globalOptions.help) {
-      console.log(hooksCommand.usage());
+      printRaw(hooksCommand.usage());
       return;
     }
 
     if (parsed.help) {
-      console.log(hooksCommand.usage());
+      printRaw(hooksCommand.usage());
       return;
     }
 
@@ -827,7 +821,7 @@ USAGE IN SCRIPTS:
     });
 
     if (parsed.help) {
-      console.log(envCommand.usage());
+      printRaw(envCommand.usage());
       return;
     }
 
@@ -866,7 +860,7 @@ const commands: Record<string, CliCommand> = {
 };
 
 function showHelp(): void {
-  console.log(`
+  printRaw(`
 git-worktree-utils v${VERSION}
 
 A CLI tool to manage Git worktrees with Wezterm integration.
@@ -944,7 +938,7 @@ EXAMPLES:
 }
 
 function showVersion(): void {
-  console.log(`git-worktree-utils v${VERSION}`);
+  printRaw(`git-worktree-utils v${VERSION}`);
 }
 
 export async function main(): Promise<void> {
@@ -956,7 +950,6 @@ export async function main(): Promise<void> {
       return;
     }
 
-    // Separate global options from command arguments
     const commandNames = Object.keys(commands);
 
     let commandIndex = -1;
@@ -977,7 +970,6 @@ export async function main(): Promise<void> {
     const commandName = args[commandIndex];
     const commandArgs = args.slice(commandIndex + 1);
 
-    // Parse global options from before the command
     const globalParsedBefore = parseArgs(globalArgs, {
       boolean: ["help", "version", "verbose", "debug", "no-wezterm"],
       alias: { help: "h", version: "V", verbose: "v" },
@@ -990,38 +982,30 @@ export async function main(): Promise<void> {
       },
     });
 
-    // Parse global options from after the command
     const globalParsedAfter = parseArgs(commandArgs, {
       boolean: ["help", "version", "verbose", "debug", "no-wezterm"],
       alias: { help: "h", version: "V", verbose: "v" },
       stopEarly: true,
       unknown: (_arg) => {
-        // Don't throw error for unknown options, let the command handle them
         return true;
       },
     });
 
-    // Merge global options (after takes precedence)
     const globalOptions: GlobalOptions = {
-      help: globalParsedBefore.help || globalParsedAfter.help,
-      version: globalParsedBefore.version || globalParsedAfter.version,
+      help: globalParsedBefore.help,
+      version: globalParsedBefore.version,
       verbose: globalParsedBefore.verbose || globalParsedAfter.verbose,
       debug: globalParsedBefore.debug || globalParsedAfter.debug,
       noWezterm: globalParsedBefore["no-wezterm"] ||
         globalParsedAfter["no-wezterm"],
     };
 
-    // Filter out global options from command args
-    const filteredCommandArgs = commandArgs.filter((arg) => {
-      if (arg === "--help" || arg === "-h") return false;
-      if (arg === "--version" || arg === "-V") return false;
-      if (arg === "--verbose" || arg === "-v") return false;
-      if (arg === "--debug") return false;
-      if (arg === "--no-wezterm") return false;
+    const filteredCommandArgs = commandArgs.filter((_arg) => {
+      // Only filter out global options that appear before the command
+      // Command-specific options should be preserved
       return true;
     });
 
-    // Setup logging first
     if (globalOptions.debug) {
       setup({
         handlers: {
@@ -1048,9 +1032,7 @@ export async function main(): Promise<void> {
       });
     }
 
-    // Create context after logging setup
     const ctx = createContext(Deno.cwd());
-    const enrichedCtx = ctx;
 
     if (globalOptions.help) {
       showHelp();
@@ -1062,14 +1044,14 @@ export async function main(): Promise<void> {
       return;
     }
 
-    // Execute command
     const command = commands[commandName];
     if (!command) {
       throw new Error(`Unknown command: ${commandName}`);
     }
 
-    await command.execute(enrichedCtx, filteredCommandArgs, globalOptions);
+    await command.execute(ctx, filteredCommandArgs, globalOptions);
   } catch (error) {
+    // Use console.error here because we need to output to stderr regardless of logging setup
     console.error(
       red(`Error: ${error instanceof Error ? error.message : String(error)}`),
     );

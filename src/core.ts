@@ -33,6 +33,7 @@ import {
   copyFiles,
   executeWithEnv,
   getProjectName,
+  printRaw,
 } from "./system.ts";
 import type { Ctx, WithConfig, WithRepoInfo } from "./ctx.ts";
 import $ from "dax";
@@ -102,14 +103,6 @@ interface ListHooksOptions {
   readonly json?: boolean;
 }
 
-interface CreateHookOptions {
-  readonly force?: boolean;
-}
-
-interface UpdateHookOptions {
-  readonly force?: boolean;
-}
-
 const VALID_HOOKS = [
   "before-create",
   "after-create",
@@ -120,6 +113,28 @@ const VALID_HOOKS = [
 ] as const;
 
 type HookName = typeof VALID_HOOKS[number];
+
+async function resolveTargetWorktree(
+  ctx: Ctx,
+  worktreeBranch?: string,
+): Promise<WorktreeInfo> {
+  if (worktreeBranch) {
+    const worktrees = await getWorktrees(ctx, Deno.cwd());
+    const found = worktrees.find((wt) => wt.branch === worktreeBranch);
+    if (!found) {
+      throw new Error(`Worktree for branch ${worktreeBranch} not found`);
+    }
+    return found;
+  } else {
+    const currentPath = await getCurrentWorktreePath(Deno.cwd());
+    const worktrees = await getWorktrees(ctx, Deno.cwd());
+    const found = worktrees.find((wt) => wt.path === currentPath);
+    if (!found) {
+      throw new Error("Not in a worktree directory");
+    }
+    return found;
+  }
+}
 
 export async function loadConfig(repoInfo: RepoInfo): Promise<Config> {
   const projectName =
@@ -234,7 +249,6 @@ export async function init(ctx: Ctx, options: InitOptions = {}): Promise<void> {
     `Initializing repository, bare: ${bare}, path: ${path}, project: ${project}`,
   );
 
-  // Get the default branch name
   const defaultBranch = await getConfig(
     "init.defaultBranch",
     { defaultValue: "main" },
@@ -262,16 +276,13 @@ export async function init(ctx: Ctx, options: InitOptions = {}): Promise<void> {
       Deno.cwd(),
     );
 
-    // Create the main worktree with orphan branch
     ctx.logger.debug(`Creating main worktree at: ${mainPath}`);
     await $`git --git-dir=${barePath} worktree add --orphan ${mainPath}`.cwd(
       Deno.cwd(),
     );
 
-    // Set the branch name in the worktree
     await $`cd ${mainPath} && git branch -m ${defaultBranch}`.cwd(Deno.cwd());
 
-    // Create initial commit in the worktree
     ctx.logger.debug(`Creating initial commit in worktree`);
     await createInitialCommit(mainPath, Deno.cwd());
 
@@ -334,7 +345,6 @@ export async function convert(
   }
 
   if (configOnly) {
-    // Only add git-worktree-utils configuration without changing repository structure
     await setupConfig(ctx, ctx.repoInfo, bare, project);
     ctx.logger.info(
       "Added git-worktree-utils configuration to existing repository",
@@ -392,7 +402,6 @@ export async function create(
   const localExists = await branchExists(branch, ctx.repoInfo.mainPath);
   const remoteExists = await remoteBranchExists(branch, ctx.repoInfo.mainPath);
 
-  // If an upstream branch is specified and the branch already exists locally, fail
   if (from && localExists) {
     throw new Error(
       `Branch ${branch} already exists locally and upstream branch specified`,
@@ -461,7 +470,6 @@ export async function create(
   }
 
   if (localExists) {
-    // Branch already exists locally, just create worktree for it
     ctx.logger.debug(`Creating worktree for existing branch ${branch}`);
     await createWorktree(ctx, branch, {
       path: worktreePath,
@@ -604,7 +612,6 @@ export async function remove(
 
   let targetBranch = branch;
   if (!targetBranch) {
-    // No branch specified, use current worktree
     const currentBranch = await getCurrentBranch(Deno.cwd());
     if (!currentBranch) {
       throw new Error("Not in a git repository or no current branch");
@@ -665,7 +672,6 @@ export async function remove(
     );
   }
 
-  // Check if we're in the worktree that will be removed (before removing it)
   const currentPath = await getCurrentWorktreePath(Deno.cwd());
   const shouldCloseTab = currentPath === worktree.path;
 
@@ -676,14 +682,12 @@ export async function remove(
   ctx.logger.debug(`   - Keep branch: ${keepBranch ? "Yes" : "No"}`);
   ctx.logger.debug(`   - Close tab: ${shouldCloseTab ? "Yes" : "No"}`);
 
-  // Remove worktree but keep branch for now
   await removeWorktree(
     worktree.path,
     { force, keepBranch: true },
     ctx.repoInfo.mainPath,
   );
 
-  // Delete branch in main worktree if not keeping it
   if (!keepBranch) {
     ctx.logger.debug(`🗑️  Deleting branch: ${targetBranch}`);
     await deleteBranch(targetBranch, ctx.repoInfo.mainPath);
@@ -707,7 +711,6 @@ export async function remove(
 
   ctx.logger.info(`Removed worktree ${targetBranch}`);
 
-  // Debug tab closing conditions
   const isWeztermEnv = isWezterm();
   const isWeztermAvail = await isWeztermAvailable();
 
@@ -740,24 +743,7 @@ export async function run(
 ): Promise<void> {
   const { worktree } = options;
 
-  let targetWorktree: WorktreeInfo;
-
-  if (worktree) {
-    const worktrees = await getWorktrees(ctx, Deno.cwd());
-    const found = worktrees.find((wt) => wt.branch === worktree);
-    if (!found) {
-      throw new Error(`Worktree for branch ${worktree} not found`);
-    }
-    targetWorktree = found;
-  } else {
-    const currentPath = await getCurrentWorktreePath(Deno.cwd());
-    const worktrees = await getWorktrees(ctx, Deno.cwd());
-    const found = worktrees.find((wt) => wt.path === currentPath);
-    if (!found) {
-      throw new Error("Not in a worktree directory");
-    }
-    targetWorktree = found;
-  }
+  const targetWorktree = await resolveTargetWorktree(ctx, worktree);
 
   const env = buildEnvVars({
     worktreeInfo: targetWorktree,
@@ -794,7 +780,6 @@ export async function listHooks(
   }
 
   if (configured) {
-    // Filter out null values
     const configuredHooks: Record<string, string> = {};
     for (const [hookName, command] of Object.entries(hooks)) {
       if (command !== null) {
@@ -831,7 +816,6 @@ export async function createHook(
   ctx: Ctx,
   hookName: string,
   command: string,
-  _options: CreateHookOptions = {},
 ): Promise<void> {
   const validHookName = validateHookName(hookName);
   const configKey = `worktree-utils.hook.${validHookName}`;
@@ -844,12 +828,10 @@ export async function updateHook(
   ctx: Ctx,
   hookName: string,
   command: string,
-  _options: UpdateHookOptions = {},
 ): Promise<void> {
   const validHookName = validateHookName(hookName);
   const configKey = `worktree-utils.hook.${validHookName}`;
 
-  // Check if hook exists
   const existingCommand = await getConfig(configKey, {}, Deno.cwd());
   if (!existingCommand) {
     throw new Error(
@@ -868,7 +850,6 @@ export async function deleteHook(
   const validHookName = validateHookName(hookName);
   const configKey = `worktree-utils.hook.${validHookName}`;
 
-  // Check if hook exists
   const existingCommand = await getConfig(configKey, {}, Deno.cwd());
   if (!existingCommand) {
     throw new Error(`Hook ${validHookName} does not exist`);
@@ -892,30 +873,12 @@ export async function executeHookCommand(
   const validHookName = validateHookName(hookName);
   const configKey = `worktree-utils.hook.${validHookName}`;
 
-  // Check if hook exists
   const hookCommand = await getConfig(configKey, {}, Deno.cwd());
   if (!hookCommand) {
     throw new Error(`Hook ${validHookName} does not exist`);
   }
 
-  let targetWorktree: WorktreeInfo;
-
-  if (worktree) {
-    const worktrees = await getWorktrees(ctx, Deno.cwd());
-    const found = worktrees.find((wt) => wt.branch === worktree);
-    if (!found) {
-      throw new Error(`Worktree for branch ${worktree} not found`);
-    }
-    targetWorktree = found;
-  } else {
-    const currentPath = await getCurrentWorktreePath(Deno.cwd());
-    const worktrees = await getWorktrees(ctx, Deno.cwd());
-    const found = worktrees.find((wt) => wt.path === currentPath);
-    if (!found) {
-      throw new Error("Not in a worktree directory");
-    }
-    targetWorktree = found;
-  }
+  const targetWorktree = await resolveTargetWorktree(ctx, worktree);
 
   const env = buildEnvVars({
     worktreeInfo: targetWorktree,
@@ -961,26 +924,11 @@ export async function env(
   variableName?: string,
   options: EnvOptions = {},
 ): Promise<void> {
+  // Use printRaw instead of ctx.logger because output must be printed as-is
+  // for shell parsing, JSON output, or direct variable access
   const { shell, json = false, worktree } = options;
 
-  let targetWorktree: WorktreeInfo;
-
-  if (worktree) {
-    const worktrees = await getWorktrees(ctx, Deno.cwd());
-    const found = worktrees.find((wt) => wt.branch === worktree);
-    if (!found) {
-      throw new Error(`Worktree for branch ${worktree} not found`);
-    }
-    targetWorktree = found;
-  } else {
-    const currentPath = await getCurrentWorktreePath(Deno.cwd());
-    const worktrees = await getWorktrees(ctx, Deno.cwd());
-    const found = worktrees.find((wt) => wt.path === currentPath);
-    if (!found) {
-      throw new Error("Not in a worktree directory");
-    }
-    targetWorktree = found;
-  }
+  const targetWorktree = await resolveTargetWorktree(ctx, worktree);
 
   const envVars = buildEnvVars({
     worktreeInfo: targetWorktree,
@@ -988,37 +936,32 @@ export async function env(
     projectName: ctx.config.projectName,
   });
 
-  // If a specific variable is requested, just output its value
   if (variableName) {
     const value = envVars[variableName];
     if (value === undefined) {
       throw new Error(`Environment variable ${variableName} is not defined`);
     }
-    console.log(value);
+    printRaw(value);
     return;
   }
 
-  // Output all variables
   if (json) {
-    console.log(JSON.stringify(envVars, null, 2));
+    printRaw(JSON.stringify(envVars, null, 2));
     return;
   }
 
   if (shell) {
-    // Output in shell format
     for (const [key, value] of Object.entries(envVars)) {
       if (shell === "fish") {
-        console.log(`set -gx ${key} "${value}";`);
+        printRaw(`set -gx ${key} "${value}";`);
       } else {
-        // Default to sh/bash format
-        console.log(`export ${key}="${value}";`);
+        printRaw(`export ${key}="${value}";`);
       }
     }
     return;
   }
 
-  // Default: simple key=value format
   for (const [key, value] of Object.entries(envVars)) {
-    console.log(`${key}=${value}`);
+    printRaw(`${key}=${value}`);
   }
 }

@@ -17,9 +17,10 @@ interface BuildEnvVarsOptions {
   readonly projectName?: string;
 }
 
-export async function getCurrentWorktreePath(): Promise<string> {
-  const result = await $`pwd`.quiet();
-  return result.stdout.trim();
+// Use this instead of console.log when output must be printed as-is
+// (e.g., for shell parsing, JSON output, or user-facing help text)
+export function printRaw(message: string): void {
+  console.log(message);
 }
 
 export function matchPattern(file: string, patterns: string[]): boolean {
@@ -82,7 +83,7 @@ export async function copyFiles(
         }
       }
     } catch {
-      // Directory might not exist, ignore
+      // ignore
     }
   }
 
@@ -139,27 +140,22 @@ export async function executeWithEnv(
 ): Promise<void> {
   const { env, cwd } = options;
 
-  // Use dax to execute the command through shell
-  // This handles complex commands with quotes, pipes, etc. properly
   let daxCommand = $.raw`${command}`
     .env({ ...Deno.env.toObject(), ...env })
     .printCommand(false) // Don't print the command, just execute it
     .stdout("inherit") // Allow stdout to be inherited
     .stderr("inherit"); // Allow stderr to be inherited
 
-  // Only set cwd if it's provided
   if (cwd) {
     daxCommand = daxCommand.cwd(cwd);
   }
 
-  // Debug logging
   ctx.logger.debug(`Executing command: ${command}`);
   ctx.logger.debug(`Working directory: ${cwd || "current"}`);
   ctx.logger.debug(`Environment variables: ${JSON.stringify(env, null, 2)}`);
 
   const result = await daxCommand;
 
-  // Check exit code instead of success property
   if (result.code !== 0) {
     throw new Error(`Command failed with exit code ${result.code}`);
   }
