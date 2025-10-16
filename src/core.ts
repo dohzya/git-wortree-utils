@@ -378,8 +378,11 @@ export async function create(
   const localExists = await branchExists(branch, ctx.repoInfo.mainPath);
   const remoteExists = await remoteBranchExists(branch, ctx.repoInfo.mainPath);
 
-  if (localExists) {
-    throw new Error(`Branch ${branch} already exists locally`);
+  // If an upstream branch is specified and the branch already exists locally, fail
+  if (from && localExists) {
+    throw new Error(
+      `Branch ${branch} already exists locally and upstream branch specified`,
+    );
   }
 
   const worktreePath = path
@@ -397,7 +400,9 @@ export async function create(
       `   - Wezterm integration: ${noWezterm ? "Disabled" : "Enabled"}`,
     );
 
-    if (remoteExists) {
+    if (localExists) {
+      console.log(`   - Source: ${branch} (existing local branch)`);
+    } else if (remoteExists) {
       console.log(`   - Source: origin/${branch} (remote branch exists)`);
     } else {
       console.log(`   - Source: ${baseBranch} (new branch)`);
@@ -439,7 +444,14 @@ export async function create(
     );
   }
 
-  if (remoteExists && !localExists) {
+  if (localExists) {
+    // Branch already exists locally, just create worktree for it
+    ctx.logger.debug(`Creating worktree for existing branch ${branch}`);
+    await createWorktree(ctx, branch, {
+      path: worktreePath,
+      force,
+    }, ctx.repoInfo.mainPath);
+  } else if (remoteExists) {
     ctx.logger.debug(`Creating tracking branch from origin/${branch}`);
     await createWorktree(ctx, branch, {
       from: `origin/${branch}`,
