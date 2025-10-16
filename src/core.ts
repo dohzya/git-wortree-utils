@@ -817,3 +817,76 @@ export async function executeHookCommand(
   });
   console.log(`Hook ${validHookName} executed successfully`);
 }
+
+interface EnvOptions {
+  readonly shell?: string;
+  readonly json?: boolean;
+  readonly worktree?: string;
+}
+
+export async function env(
+  ctx: Ctx & WithRepoInfo & WithConfig,
+  variableName?: string,
+  options: EnvOptions = {},
+): Promise<void> {
+  const { shell, json = false, worktree } = options;
+
+  let targetWorktree: WorktreeInfo;
+
+  if (worktree) {
+    const worktrees = await getWorktrees(ctx);
+    const found = worktrees.find((wt) => wt.branch === worktree);
+    if (!found) {
+      throw new Error(`Worktree for branch ${worktree} not found`);
+    }
+    targetWorktree = found;
+  } else {
+    const currentPath = await getCurrentWorktreePath();
+    const worktrees = await getWorktrees(ctx);
+    const found = worktrees.find((wt) => wt.path === currentPath);
+    if (!found) {
+      throw new Error("Not in a worktree directory");
+    }
+    targetWorktree = found;
+  }
+
+  const envVars = buildEnvVars({
+    worktreeInfo: targetWorktree,
+    repoInfo: ctx.repoInfo,
+    projectName: ctx.config.projectName,
+  });
+
+  // If a specific variable is requested, just output its value
+  if (variableName) {
+    const value = envVars[variableName];
+    if (value === undefined) {
+      throw new Error(`Environment variable ${variableName} is not defined`);
+    }
+    console.log(value);
+    return;
+  }
+
+  // Output all variables
+  if (json) {
+    console.log(JSON.stringify(envVars, null, 2));
+    return;
+  }
+
+  if (shell) {
+    // Output in shell format
+    for (const [key, value] of Object.entries(envVars)) {
+      if (shell === "fish") {
+        console.log(`set -gx ${key} "${value}";`);
+      } else {
+        // Default to sh/bash format
+        console.log(`export ${key}="${value}";`);
+      }
+    }
+    return;
+  }
+
+  // Default: simple key=value format
+  for (const [key, value] of Object.entries(envVars)) {
+    console.log(`${key}=${value}`);
+  }
+}

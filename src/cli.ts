@@ -12,6 +12,7 @@ import {
   createHook,
   type CreateOptions as _CreateOptions,
   deleteHook,
+  env,
   executeHookCommand,
   init,
   list,
@@ -778,11 +779,84 @@ EXAMPLES:
   },
 };
 
+const envCommand: CliCommand = {
+  usage: () => `
+env [variable-name]
+
+Display environment variables available in worktree contexts.
+
+OPTIONS:
+    --shell <shell>              Output in shell format (sh, fish)
+    --json                       Output in JSON format
+    -w, --worktree <branch>      Specify worktree (default: current worktree)
+    -h, --help                   Show help
+
+EXAMPLES:
+    git-worktree-utils env                    # Show all variables
+    git-worktree-utils env GIT_WT_ROOT       # Show specific variable
+    git-worktree-utils env --shell sh        # Output for shell sourcing
+    git-worktree-utils env --shell fish      # Output for fish shell
+    git-worktree-utils env --json            # Output in JSON format
+    git-worktree-utils env --worktree main   # Show variables for specific worktree
+
+USAGE IN SCRIPTS:
+    # In bash/sh:
+    export GIT_WT_ROOT=$(git-worktree-utils env GIT_WT_ROOT)
+
+    # In fish:
+    set -gx GIT_WT_ROOT (git-worktree-utils env GIT_WT_ROOT)
+
+    # Source all variables in bash/sh:
+    eval $(git-worktree-utils env --shell sh)
+
+    # Source all variables in fish:
+    git-worktree-utils env --shell fish | source
+`,
+  execute: async (ctx, args, _globalOptions) => {
+    const parsed = parseArgs(args, {
+      boolean: ["help", "json"],
+      string: ["shell", "worktree"],
+      alias: { worktree: "w" },
+      "--": true,
+      unknown: (arg) => {
+        if (arg.startsWith("-") && arg !== "--") {
+          throw new Error(`Unknown option for env: ${arg}`);
+        }
+        return true;
+      },
+    });
+
+    if (parsed.help) {
+      console.log(envCommand.usage());
+      return;
+    }
+
+    if (parsed._.length > 1) {
+      throw new Error(
+        "env accepts at most 1 positional argument (variable name)",
+      );
+    }
+
+    const variableName = parsed._[0] as string | undefined;
+
+    const repoInfo = await detectRepo(ctx);
+    const config = await loadConfig(repoInfo);
+    const enrichedCtx = withConfig(withRepoInfo(ctx, repoInfo), config);
+
+    await env(enrichedCtx, variableName, {
+      shell: parsed.shell,
+      json: parsed.json,
+      worktree: parsed.worktree,
+    });
+  },
+};
+
 const commands: Record<string, CliCommand> = {
   clone: cloneCommand,
   init: initCommand,
   convert: convertCommand,
   create: createCommand,
+  env: envCommand,
   hooks: hooksCommand,
   list: listCommand,
   open: openCommand,
@@ -811,6 +885,12 @@ COMMANDS:
     convert                      Convert existing repository
         -b, --bare               Convert to bare repository
         --config-only            Only add git-worktree-utils configuration
+        -h, --help               Show help
+
+    env [variable-name]          Display worktree environment variables
+        --shell <shell>          Output in shell format (sh, fish)
+        --json                   Output in JSON format
+        -w, --worktree <branch>  Specify worktree
         -h, --help               Show help
 
     create <branch>              Create a new worktree
