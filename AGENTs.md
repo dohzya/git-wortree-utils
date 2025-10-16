@@ -101,6 +101,24 @@ export function create(
 - `system.ts`: System utilities (copy, patterns, env vars)
 - `cli.ts`: CLI parsing and routing
 
+## Logging and Debug
+
+### Logging Guidelines
+
+- **NEVER use `console.log`**: Always use the logger from the context (`ctx.logger`)
+- **Use appropriate log levels**:
+  - `ctx.logger.debug()`: Detailed information for debugging
+  - `ctx.logger.info()`: General information messages
+  - `ctx.logger.warn()`: Warning messages
+  - `ctx.logger.error()`: Error messages
+  - `ctx.logger.critical()`: Critical error messages
+
+### Debug Mode
+
+- **Always test with `--debug`**: Use `--debug` flag during development to see debug logs
+- **Test without `--debug`**: Also test without the flag to ensure clean output in production
+- **Debug logs are only shown when `--debug` is used**: The logger respects the debug level
+
 ## Development Workflow
 
 ### Testing During Development
@@ -110,6 +128,7 @@ export function create(
 - **Test with full permissions**:
   `deno run --allow-run --allow-read --allow-write --allow-env mod.ts <command>`
 - **Use debug mode**: Add `--debug` flag to see detailed logs during development
+- **Test both modes**: Always test with `--debug` to see debug logs, then without to ensure clean output
 
 ### Before Finalizing Changes
 
@@ -131,8 +150,11 @@ This task automatically runs:
 ### Example Development Session
 
 ```bash
-# Test during development (from project root)
+# Test during development with debug logs (from project root)
 deno run --allow-run --allow-read --allow-write --allow-env mod.ts --debug convert --config-only
+
+# Test without debug to ensure clean output (from project root)
+deno run --allow-run --allow-read --allow-write --allow-env mod.ts convert --config-only
 
 # When you think you're done (from project root)
 deno task finalization
