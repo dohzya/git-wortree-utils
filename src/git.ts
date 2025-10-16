@@ -57,6 +57,30 @@ export async function unsetConfig(key: string, cwd: string): Promise<void> {
   await $`git config --unset ${key}`.quiet().cwd(cwd);
 }
 
+export async function getConfigAll(
+  key: string,
+  cwd: string,
+): Promise<string[]> {
+  try {
+    const result = await $`git config --get-all ${key}`.quiet().cwd(cwd);
+    return result.stdout.trim().split("\n").filter((line) => line.length > 0);
+  } catch {
+    return [];
+  }
+}
+
+export async function setConfigAppend(
+  key: string,
+  value: string,
+  cwd: string,
+): Promise<void> {
+  await $`git config --add ${key} ${value}`.cwd(cwd);
+}
+
+export async function unsetConfigAll(key: string, cwd: string): Promise<void> {
+  await $`git config --unset-all ${key}`.quiet().cwd(cwd);
+}
+
 export async function getWorktrees(
   ctx: Ctx,
   cwd: string,

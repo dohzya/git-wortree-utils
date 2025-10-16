@@ -9,6 +9,7 @@ import {
   deleteBranch,
   detectRepo,
   getConfig,
+  getConfigAll,
   getCurrentBranch,
   getCurrentWorktreePath,
   getWorktrees,
@@ -18,8 +19,10 @@ import {
   removeWorktree,
   type RepoInfo,
   setConfig,
+  setConfigAppend,
   setConfigWithGitDir,
   unsetConfig,
+  unsetConfigAll,
   type WorktreeInfo,
 } from "./git.ts";
 import {
@@ -148,36 +151,30 @@ export async function loadConfig(repoInfo: RepoInfo): Promise<Config> {
     : [];
 
   const hooks = {
-    "before-create": await getConfig(
+    "before-create": (await getConfigAll(
       "worktree-utils.hook.before-create",
-      {},
       repoInfo.mainPath,
-    ),
-    "after-create": await getConfig(
+    )).join(" && "),
+    "after-create": (await getConfigAll(
       "worktree-utils.hook.after-create",
-      {},
       repoInfo.mainPath,
-    ),
-    "before-open": await getConfig(
+    )).join(" && "),
+    "before-open": (await getConfigAll(
       "worktree-utils.hook.before-open",
-      {},
       repoInfo.mainPath,
-    ),
-    "after-open": await getConfig(
+    )).join(" && "),
+    "after-open": (await getConfigAll(
       "worktree-utils.hook.after-open",
-      {},
       repoInfo.mainPath,
-    ),
-    "before-remove": await getConfig(
+    )).join(" && "),
+    "before-remove": (await getConfigAll(
       "worktree-utils.hook.before-remove",
-      {},
       repoInfo.mainPath,
-    ),
-    "after-remove": await getConfig(
+    )).join(" && "),
+    "after-remove": (await getConfigAll(
       "worktree-utils.hook.after-remove",
-      {},
       repoInfo.mainPath,
-    ),
+    )).join(" && "),
   };
 
   const weztermEnabled = (await getConfig("worktree-utils.wezterm.enabled", {
@@ -775,8 +772,8 @@ export async function listHooks(
 
   for (const hookName of VALID_HOOKS) {
     const configKey = `worktree-utils.hook.${hookName}`;
-    const command = await getConfig(configKey, {}, Deno.cwd());
-    hooks[hookName] = command || null;
+    const commands = await getConfigAll(configKey, Deno.cwd());
+    hooks[hookName] = commands.length > 0 ? commands.join(" && ") : null;
   }
 
   if (configured) {
@@ -816,31 +813,47 @@ export async function createHook(
   ctx: Ctx,
   hookName: string,
   command: string,
+  options: { force?: boolean } = {},
 ): Promise<void> {
   const validHookName = validateHookName(hookName);
   const configKey = `worktree-utils.hook.${validHookName}`;
+
+  // Check if hook already exists
+  const existingCommands = await getConfigAll(configKey, Deno.cwd());
+  if (existingCommands.length > 0 && !options.force) {
+    throw new Error(
+      `Hook ${validHookName} already exists. Use -f to force overwrite or use 'append' to add commands.`,
+    );
+  }
+
+  // If force, remove existing commands first
+  if (options.force && existingCommands.length > 0) {
+    await unsetConfigAll(configKey, Deno.cwd());
+  }
 
   await setConfig(configKey, command, Deno.cwd());
   ctx.logger.info(`Created hook ${validHookName}: ${command}`);
 }
 
-export async function updateHook(
+export async function appendHook(
   ctx: Ctx,
   hookName: string,
   command: string,
+  options: { allowEmpty?: boolean } = {},
 ): Promise<void> {
   const validHookName = validateHookName(hookName);
   const configKey = `worktree-utils.hook.${validHookName}`;
 
-  const existingCommand = await getConfig(configKey, {}, Deno.cwd());
-  if (!existingCommand) {
+  // Check if hook exists
+  const existingCommands = await getConfigAll(configKey, Deno.cwd());
+  if (existingCommands.length === 0 && !options.allowEmpty) {
     throw new Error(
-      `Hook ${validHookName} does not exist. Use 'create' to create a new hook.`,
+      `Hook ${validHookName} does not exist. Use 'create' to create a new hook or --allow-empty to append anyway.`,
     );
   }
 
-  await setConfig(configKey, command, Deno.cwd());
-  ctx.logger.info(`Updated hook ${validHookName}: ${command}`);
+  await setConfigAppend(configKey, command, Deno.cwd());
+  ctx.logger.info(`Appended command to hook ${validHookName}: ${command}`);
 }
 
 export async function deleteHook(
@@ -873,10 +886,11 @@ export async function executeHookCommand(
   const validHookName = validateHookName(hookName);
   const configKey = `worktree-utils.hook.${validHookName}`;
 
-  const hookCommand = await getConfig(configKey, {}, Deno.cwd());
-  if (!hookCommand) {
+  const hookCommands = await getConfigAll(configKey, Deno.cwd());
+  if (hookCommands.length === 0) {
     throw new Error(`Hook ${validHookName} does not exist`);
   }
+  const hookCommand = hookCommands.join(" && ");
 
   const targetWorktree = await resolveTargetWorktree(ctx, worktree);
 

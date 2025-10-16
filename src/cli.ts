@@ -6,6 +6,7 @@ import { setup } from "@std/log";
 import { ConsoleHandler } from "@std/log/console-handler";
 import { printRaw } from "./system.ts";
 import {
+  appendHook,
   clone,
   convert,
   type ConvertOptions as _ConvertOptions,
@@ -22,7 +23,6 @@ import {
   remove,
   type RemoveOptions as _RemoveOptions,
   run,
-  updateHook,
 } from "./core.ts";
 import type { Ctx } from "./ctx.ts";
 import { createContext, withConfig, withRepoInfo } from "./ctx.ts";
@@ -523,16 +523,19 @@ hooks create <hook-name> <command>
 Create a new hook.
 
 OPTIONS:
+    -f, --force              Force overwrite if hook already exists
     -h, --help               Show help
 
 EXAMPLES:
     git-worktree-utils hooks create after-open "echo 'Yo'"
     git-worktree-utils hooks create before-create "npm install"
+    git-worktree-utils hooks create after-create "cp GIT_WT_ROOT/tpl/Taskfile.yml ." --force
 `,
 
   execute: async (ctx, args, _globalOptions) => {
     const parsed = parseArgs(args, {
-      boolean: ["help"],
+      boolean: ["help", "force"],
+      alias: { force: "f" },
       "--": true,
       unknown: (arg) => {
         if (arg.startsWith("-") && arg !== "--") {
@@ -554,48 +557,51 @@ EXAMPLES:
     const hookName = parsed._[0] as string;
     const command = parsed._.slice(1).join(" ");
 
-    await createHook(ctx, hookName, command);
+    await createHook(ctx, hookName, command, { force: parsed.force });
   },
 };
 
-const hooksUpdateCommand: CliCommand = {
+const hooksAppendCommand: CliCommand = {
   usage: () => `
-hooks update <hook-name> <command>
+hooks append <hook-name> <command>
 
-Update an existing hook.
+Append a command to an existing hook.
 
 OPTIONS:
+    --allow-empty            Allow appending even if hook doesn't exist
     -h, --help               Show help
 
 EXAMPLES:
-    git-worktree-utils hooks update after-open "echo 'Updated message'"
+    git-worktree-utils hooks append after-create "task setup"
+    git-worktree-utils hooks append after-create "npm install" --allow-empty
 `,
 
   execute: async (ctx, args, _globalOptions) => {
     const parsed = parseArgs(args, {
-      boolean: ["help"],
+      boolean: ["help", "allowEmpty"],
+      alias: { "allow-empty": "allowEmpty" },
       "--": true,
       unknown: (arg) => {
         if (arg.startsWith("-") && arg !== "--") {
-          throw new Error(`Unknown option for hooks update: ${arg}`);
+          throw new Error(`Unknown option for hooks append: ${arg}`);
         }
         return true;
       },
     });
 
     if (parsed.help) {
-      printRaw(hooksUpdateCommand.usage());
+      printRaw(hooksAppendCommand.usage());
       return;
     }
 
     if (parsed._.length < 2) {
-      throw new Error("hooks update requires hook name and command");
+      throw new Error("hooks append requires hook name and command");
     }
 
     const hookName = parsed._[0] as string;
     const command = parsed._.slice(1).join(" ");
 
-    await updateHook(ctx, hookName, command);
+    await appendHook(ctx, hookName, command, { allowEmpty: parsed.allowEmpty });
   },
 };
 
@@ -706,7 +712,7 @@ Manage git-worktree-utils hooks.
 SUBCOMMANDS:
     list                      List all hooks
     create <hook-name> <cmd>  Create a new hook
-    update <hook-name> <cmd>  Update an existing hook
+    append <hook-name> <cmd>  Append a command to an existing hook
     delete <hook-name>        Delete a hook
     execute <hook-name>       Execute a specific hook
     help                      Show help
@@ -716,8 +722,8 @@ OPTIONS:
 
 EXAMPLES:
     git-worktree-utils hooks list
-    git-worktree-utils hooks create after-open "echo 'Yo'"
-    git-worktree-utils hooks update after-open "echo 'Updated'"
+    git-worktree-utils hooks create after-create "cp GIT_WT_ROOT/tpl/Taskfile.yml ."
+    git-worktree-utils hooks append after-create "task setup"
     git-worktree-utils hooks delete after-open
     git-worktree-utils hooks execute after-open
 `,
@@ -743,7 +749,7 @@ EXAMPLES:
 
     if (parsed._.length === 0) {
       throw new Error(
-        "hooks requires a subcommand (list, create, update, delete, execute)",
+        "hooks requires a subcommand (list, create, append, delete, execute)",
       );
     }
 
@@ -757,8 +763,8 @@ EXAMPLES:
       case "create":
         await hooksCreateCommand.execute(ctx, subcommandArgs, globalOptions);
         break;
-      case "update":
-        await hooksUpdateCommand.execute(ctx, subcommandArgs, globalOptions);
+      case "append":
+        await hooksAppendCommand.execute(ctx, subcommandArgs, globalOptions);
         break;
       case "delete":
         await hooksDeleteCommand.execute(ctx, subcommandArgs, globalOptions);
@@ -776,7 +782,7 @@ EXAMPLES:
           const hooksSubcommands: Record<string, CliCommand> = {
             list: hooksListCommand,
             create: hooksCreateCommand,
-            update: hooksUpdateCommand,
+            append: hooksAppendCommand,
             delete: hooksDeleteCommand,
             execute: hooksExecuteCommand,
           };
@@ -784,7 +790,7 @@ EXAMPLES:
           const subcommand = hooksSubcommands[helpSubcommand];
           if (!subcommand) {
             throw new Error(
-              `Unknown hooks subcommand: ${helpSubcommand}. Valid subcommands are: list, create, update, delete, execute`,
+              `Unknown hooks subcommand: ${helpSubcommand}. Valid subcommands are: list, create, append, delete, execute`,
             );
           }
 
@@ -793,7 +799,7 @@ EXAMPLES:
         break;
       default:
         throw new Error(
-          `Unknown hooks subcommand: ${subcommand}. Valid subcommands are: list, create, update, delete, execute, help`,
+          `Unknown hooks subcommand: ${subcommand}. Valid subcommands are: list, create, append, delete, execute, help`,
         );
     }
   },
