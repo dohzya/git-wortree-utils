@@ -1,0 +1,411 @@
+// Copyright 2024 git-worktree-utils authors. All rights reserved. MIT license.
+
+import { parseArgs } from "@std/cli/parse-args";
+import { printRaw } from "../common/core.ts";
+import { detectRepo, getCurrentWorktreePath } from "../common/git.ts";
+import {
+  deleteHookSafe,
+  disableHookSafe,
+  enableHook,
+  executeHookManual,
+  getAllHookStatuses,
+} from "./core.ts";
+import type { Ctx } from "../ctx.ts";
+import type { CliCommand, GlobalOptions } from "../common/cli.ts";
+
+const listCommand: CliCommand = {
+  usage: () => `
+hooks list [OPTIONS]
+
+List all hooks in the repository.
+
+OPTIONS:
+    --sample              Show only hooks that have samples
+    --enabled             Show only enabled hooks
+    --disabled            Show only disabled hooks
+    -h, --help            Show help
+
+EXAMPLES:
+    git-hooks list
+    git-hooks list --enabled
+    git-hooks list --sample --disabled
+`,
+
+  execute: async (ctx: Ctx, args: string[]) => {
+    const parsed = parseArgs(args, {
+      boolean: ["sample", "enabled", "disabled", "help"],
+      alias: { help: "h" },
+      unknown: (arg) => {
+        if (arg.startsWith("-") && arg !== "--") {
+          throw new Error(`Unknown option for hooks list: ${arg}`);
+        }
+        return true;
+      },
+    });
+
+    if (parsed.help) {
+      printRaw(listCommand.usage());
+      return;
+    }
+
+    const repoInfo = await detectRepo(ctx, Deno.cwd());
+    const statuses = await getAllHookStatuses(repoInfo);
+
+    let filteredStatuses = statuses;
+
+    // Apply filters
+    if (parsed.sample) {
+      filteredStatuses = filteredStatuses.filter((s) => s.hasSample);
+    }
+
+    if (parsed.enabled && parsed.disabled) {
+      // If both specified, disabled takes precedence
+      filteredStatuses = filteredStatuses.filter((s) => s.disabled);
+    } else if (parsed.enabled) {
+      filteredStatuses = filteredStatuses.filter((s) => s.enabled);
+    } else if (parsed.disabled) {
+      filteredStatuses = filteredStatuses.filter((s) => s.disabled);
+    }
+
+    if (filteredStatuses.length === 0) {
+      ctx.logger.info("No hooks found");
+      return;
+    }
+
+    ctx.logger.info("Hooks:");
+    for (const status of filteredStatuses) {
+      let state = "unknown";
+      if (status.enabled) {
+        state = "enabled";
+      } else if (status.disabled) {
+        state = "disabled";
+      }
+
+      if (status.conflicted) {
+        state += " (conflicted)";
+      }
+
+      const sample = status.hasSample ? " [sample]" : "";
+      ctx.logger.info(`  ${status.name}: ${state}${sample}`);
+    }
+  },
+};
+
+const enableCommand: CliCommand = {
+  usage: () => `
+hooks enable <hook-name> [OPTIONS]
+
+Enable a hook.
+
+OPTIONS:
+    -f, --force           Force enable even if conflicted
+    -h, --help            Show help
+
+EXAMPLES:
+    git-hooks enable post-update
+    git-hooks enable post-update --force
+`,
+
+  execute: async (ctx: Ctx, args: string[]) => {
+    const parsed = parseArgs(args, {
+      boolean: ["force", "help"],
+      alias: { force: "f", help: "h" },
+      unknown: (arg) => {
+        if (arg.startsWith("-") && arg !== "--") {
+          throw new Error(`Unknown option for hooks enable: ${arg}`);
+        }
+        return true;
+      },
+    });
+
+    if (parsed.help) {
+      printRaw(enableCommand.usage());
+      return;
+    }
+
+    if (parsed._.length === 0) {
+      throw new Error("hooks enable requires exactly one hook name");
+    }
+
+    if (parsed._.length > 1) {
+      throw new Error(
+        "hooks enable accepts at most 1 positional argument (hook name)",
+      );
+    }
+
+    const hookName = parsed._[0] as string;
+    const repoInfo = await detectRepo(ctx, Deno.cwd());
+
+    await enableHook(hookName, repoInfo, parsed.force);
+    ctx.logger.info(`Enabled hook ${hookName}`);
+  },
+};
+
+const disableCommand: CliCommand = {
+  usage: () => `
+hooks disable <hook-name> [OPTIONS]
+
+Disable a hook.
+
+OPTIONS:
+    -f, --force           Force disable even if conflicted
+    -h, --help            Show help
+
+EXAMPLES:
+    git-hooks disable post-update
+    git-hooks disable post-update --force
+`,
+
+  execute: async (ctx: Ctx, args: string[]) => {
+    const parsed = parseArgs(args, {
+      boolean: ["force", "help"],
+      alias: { force: "f", help: "h" },
+      unknown: (arg) => {
+        if (arg.startsWith("-") && arg !== "--") {
+          throw new Error(`Unknown option for hooks disable: ${arg}`);
+        }
+        return true;
+      },
+    });
+
+    if (parsed.help) {
+      printRaw(disableCommand.usage());
+      return;
+    }
+
+    if (parsed._.length === 0) {
+      throw new Error("hooks disable requires exactly one hook name");
+    }
+
+    if (parsed._.length > 1) {
+      throw new Error(
+        "hooks disable accepts at most 1 positional argument (hook name)",
+      );
+    }
+
+    const hookName = parsed._[0] as string;
+    const repoInfo = await detectRepo(ctx, Deno.cwd());
+
+    await disableHookSafe(hookName, repoInfo);
+    ctx.logger.info(`Disabled hook ${hookName}`);
+  },
+};
+
+const deleteCommand: CliCommand = {
+  usage: () => `
+hooks delete <hook-name> [OPTIONS]
+
+Delete a hook.
+
+OPTIONS:
+    -f, --force           Force delete even if enabled or conflicted
+    -h, --help            Show help
+
+EXAMPLES:
+    git-hooks delete post-update
+    git-hooks delete post-update --force
+`,
+
+  execute: async (ctx: Ctx, args: string[]) => {
+    const parsed = parseArgs(args, {
+      boolean: ["force", "help"],
+      alias: { force: "f", help: "h" },
+      unknown: (arg) => {
+        if (arg.startsWith("-") && arg !== "--") {
+          throw new Error(`Unknown option for hooks delete: ${arg}`);
+        }
+        return true;
+      },
+    });
+
+    if (parsed.help) {
+      printRaw(deleteCommand.usage());
+      return;
+    }
+
+    if (parsed._.length === 0) {
+      throw new Error("hooks delete requires exactly one hook name");
+    }
+
+    if (parsed._.length > 1) {
+      throw new Error(
+        "hooks delete accepts at most 1 positional argument (hook name)",
+      );
+    }
+
+    const hookName = parsed._[0] as string;
+    const repoInfo = await detectRepo(ctx, Deno.cwd());
+
+    await deleteHookSafe(hookName, repoInfo, parsed.force);
+    ctx.logger.info(`Deleted hook ${hookName}`);
+  },
+};
+
+const executeCommand: CliCommand = {
+  usage: () => `
+hooks execute <hook-name> [OPTIONS]
+
+Execute a hook.
+
+OPTIONS:
+    -f, --force           Execute even if disabled
+    -h, --help            Show help
+
+EXAMPLES:
+    git-hooks execute post-update
+    git-hooks execute post-update --force
+`,
+
+  execute: async (ctx: Ctx, args: string[]) => {
+    const parsed = parseArgs(args, {
+      boolean: ["force", "help"],
+      alias: { force: "f", help: "h" },
+      unknown: (arg) => {
+        if (arg.startsWith("-") && arg !== "--") {
+          throw new Error(`Unknown option for hooks execute: ${arg}`);
+        }
+        return true;
+      },
+    });
+
+    if (parsed.help) {
+      printRaw(executeCommand.usage());
+      return;
+    }
+
+    if (parsed._.length === 0) {
+      throw new Error("hooks execute requires exactly one hook name");
+    }
+
+    if (parsed._.length > 1) {
+      throw new Error(
+        "hooks execute accepts at most 1 positional argument (hook name)",
+      );
+    }
+
+    const hookName = parsed._[0] as string;
+    const repoInfo = await detectRepo(ctx, Deno.cwd());
+    const currentPath = await getCurrentWorktreePath(Deno.cwd());
+
+    // Create a minimal worktree info for the current context
+    const worktreeInfo = {
+      path: currentPath,
+      branch: "unknown", // We don't need this for hook execution
+      isMain: false,
+    };
+
+    await executeHookManual(
+      hookName,
+      worktreeInfo,
+      repoInfo,
+      currentPath,
+      parsed.force,
+    );
+    ctx.logger.info(`Executed hook ${hookName}`);
+  },
+};
+
+const hooksCommand: CliCommand = {
+  usage: () => `
+hooks <subcommand>
+
+Manage git hooks.
+
+SUBCOMMANDS:
+    list                   List all hooks
+    enable <hook-name>     Enable a hook
+    disable <hook-name>    Disable a hook
+    delete <hook-name>     Delete a hook
+    execute <hook-name>    Execute a hook
+    help                   Show help
+
+OPTIONS:
+    -h, --help            Show help
+
+EXAMPLES:
+    git-hooks list
+    git-hooks enable post-update
+    git-hooks disable post-update
+    git-hooks delete post-update
+    git-hooks execute post-update
+`,
+
+  execute: async (ctx: Ctx, args: string[], globalOptions: GlobalOptions) => {
+    const parsed = parseArgs(args, {
+      boolean: ["help"],
+      stopEarly: true,
+      unknown: (_arg) => {
+        return true;
+      },
+    });
+
+    if (globalOptions.help || parsed.help) {
+      printRaw(hooksCommand.usage());
+      return;
+    }
+
+    if (parsed._.length === 0) {
+      throw new Error(
+        "hooks requires a subcommand (list, enable, disable, delete, execute)",
+      );
+    }
+
+    const subcommand = parsed._[0] as string;
+    const subcommandArgs = parsed._.slice(1).map(String);
+
+    switch (subcommand) {
+      case "list":
+        await listCommand.execute(ctx, subcommandArgs, globalOptions);
+        break;
+      case "enable":
+        await enableCommand.execute(ctx, subcommandArgs, globalOptions);
+        break;
+      case "disable":
+        await disableCommand.execute(
+          ctx,
+          subcommandArgs,
+          globalOptions,
+        );
+        break;
+      case "delete":
+        await deleteCommand.execute(ctx, subcommandArgs, globalOptions);
+        break;
+      case "execute":
+        await executeCommand.execute(
+          ctx,
+          subcommandArgs,
+          globalOptions,
+        );
+        break;
+      case "help":
+        if (subcommandArgs.length === 0) {
+          printRaw(hooksCommand.usage());
+        } else {
+          const helpSubcommand = subcommandArgs[0];
+          const hooksSubcommands: Record<string, CliCommand> = {
+            list: listCommand,
+            enable: enableCommand,
+            disable: disableCommand,
+            delete: deleteCommand,
+            execute: executeCommand,
+          };
+
+          const subcommand = hooksSubcommands[helpSubcommand];
+          if (!subcommand) {
+            throw new Error(
+              `Unknown hooks subcommand: ${helpSubcommand}. Valid subcommands are: list, enable, disable, delete, execute`,
+            );
+          }
+
+          printRaw(subcommand.usage());
+        }
+        break;
+      default:
+        throw new Error(
+          `Unknown hooks subcommand: ${subcommand}. Valid subcommands are: list, enable, disable, delete, execute, help`,
+        );
+    }
+  },
+};
+
+export { hooksCommand };

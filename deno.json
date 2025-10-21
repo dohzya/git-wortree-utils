@@ -4,10 +4,10 @@
   "description": "CLI tool to manage Git worktrees with Wezterm integration",
   "exports": "./mod.ts",
   "tasks": {
-    "compile": "deno compile --allow-run --allow-read --allow-write --allow-env -o git-worktree-utils mod.ts",
-    "dev": "deno run --allow-run --allow-read --allow-write --allow-env mod.ts",
+    "compile": "deno compile --allow-run --allow-read --allow-write --allow-env -o git-worktree-utils git-worktree-utils.ts && deno compile --allow-run --allow-read --allow-write --allow-env -o git-hooks git-hooks.ts",
+    "dev": "deno run --allow-run --allow-read --allow-write --allow-env git-worktree-utils.ts",
     "test": "deno test --allow-run --allow-read --allow-write --allow-env",
-    "finalization": "deno fmt . && deno lint --permit-no-files && deno check mod.ts && deno task compile"
+    "finalization": "deno fmt . && deno lint --permit-no-files && deno check git-worktree-utils.ts && deno check git-hooks.ts && deno task compile"
   },
   "imports": {
     "@std/cli": "jsr:@std/cli@^1.0.0",
@@ -23,7 +23,10 @@
   },
   "lint": {
     "rules": {
-      "tags": ["recommended", "nursery"]
+      "tags": [
+        "recommended",
+        "nursery"
+      ]
     }
   }
 }

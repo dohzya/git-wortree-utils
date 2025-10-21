@@ -1,7 +1,7 @@
 # git-worktree-utils
 
-A CLI tool for managing Git worktrees with Wezterm integration, hook system, and
-flexible configuration.
+A CLI tool for managing Git worktrees with native hooks support and enhanced
+functionality.
 
 ## Installation
 
@@ -9,7 +9,7 @@ flexible configuration.
 # Compile from sources
 deno task compile
 
-# The binary will be created: ./git-worktree-utils
+# The binaries will be created: ./git-worktree-utils and ./git-hooks
 ```
 
 ## Quick Usage
@@ -18,63 +18,91 @@ deno task compile
 
 ```bash
 # Clone an existing repo
-git-worktree-utils clone https://github.com/user/repo.git
+git-worktree-utils add main
 
 # Or initialize a new repo
-git-worktree-utils init my-project
+git init my-project
+cd my-project
+git-worktree-utils add main
 ```
 
 ### Manage worktrees
 
 ```bash
 # Create a new worktree
-git-worktree-utils create feature/new-feature
+git-worktree-utils add feature/new-feature
+
+# Create and open in Wezterm
+git-worktree-utils add feature/new-feature --open
 
 # List worktrees
 git-worktree-utils list
 
-# Open a worktree in Wezterm
-git-worktree-utils open feature/new-feature
+# Open existing worktree
+git-worktree-utils open ../feature-work
 
 # Remove a worktree
 git-worktree-utils remove feature/new-feature
 ```
 
-### Execute commands with context
+### Manage hooks
 
 ```bash
-# Run a command in the current worktree
-git-worktree-utils run "npm install"
+# List all hooks
+git-hooks list
 
-# Run a command in a specific worktree
-git-worktree-utils run -w feature/new-feature "npm test"
+# Enable a hook from sample
+git-hooks enable post-update
+
+# Disable a hook
+git-hooks disable post-update
+
+# Execute a hook manually
+git-hooks execute post-update
 ```
 
-## Configuration
+## Native Hooks System
 
-Configuration is done via `git config`:
+The tool uses Git's native hooks system located in `<git-dir>/hooks/`. Hooks are
+triggered automatically during worktree operations:
+
+### Worktree Hooks
+
+- `pre-add-worktree` / `post-add-worktree`: Before/after creating a worktree
+- `pre-remove-worktree` / `post-remove-worktree`: Before/after removing a
+  worktree
+- `pre-lock-worktree` / `post-lock-worktree`: Before/after locking a worktree
+- `pre-move-worktree` / `post-move-worktree`: Before/after moving a worktree
+- `pre-prune-worktree` / `post-prune-worktree`: Before/after pruning worktrees
+- `pre-unlock-worktree` / `post-unlock-worktree`: Before/after unlocking a
+  worktree
+- `pre-repair-worktree` / `post-repair-worktree`: Before/after repairing a
+  worktree
+
+### Environment Variables
+
+Hooks receive these environment variables:
+
+- `GIT_WT_ROOT`: Path to the git repository root
+- `GIT_WT_MAIN_PATH`: Path to the main worktree
+- `GIT_WT_WORKTREE_PATH`: Path to the current worktree
+
+### Example Hook Script
 
 ```bash
-# Files to copy during creation
-git config worktree-utils.files-to-copy ".env.local,.vscode/**,*.local"
+#!/bin/bash
+# .git/hooks/post-add-worktree
 
-# Hooks
-git config worktree-utils.hook.after-create "npm install"
-git config worktree-utils.hook.after-open "npm run dev"
+echo "Worktree added at: $GIT_WT_WORKTREE_PATH"
+echo "Main worktree: $GIT_WT_MAIN_PATH"
+echo "Repository root: $GIT_WT_ROOT"
 
-# Wezterm integration
-git config worktree-utils.wezterm.enabled "true"
+# Install dependencies if package.json exists
+if [ -f "$GIT_WT_WORKTREE_PATH/package.json" ]; then
+    cd "$GIT_WT_WORKTREE_PATH"
+    npm install
+fi
 ```
-
-## Environment Variables
-
-The `run` commands and hooks have access to:
-
-- `GIT_WT_ROOT` : Path to the git repository
-- `GIT_WT_WORKTREE_PATH` : Path to the current worktree
-- `GIT_WT_BRANCH` : Name of the current branch
-- `GIT_WT_PROJECT_NAME` : Project name
-- And more...
 
 ## Complete Documentation
 
