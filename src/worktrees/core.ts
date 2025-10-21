@@ -140,26 +140,55 @@ export async function addWorktree(
   }
 }
 
-export async function openWorktree(ctx: Ctx, path: string): Promise<void> {
+export async function openWorktree(
+  ctx: Ctx,
+  path: string,
+  options: { dryRun?: boolean } = {},
+): Promise<void> {
   ctx.logger.debug(`Opening worktree at: ${path}`);
 
   // Check if we're in Wezterm
-  const termProgram = Deno.env.get("TERM_PROGRAM");
-  if (termProgram !== "WezTerm") {
+  const { isWezterm } = await import("../wezterm.ts");
+  if (!isWezterm()) {
     ctx.logger.warn("Opening worktrees is only supported in Wezterm");
     return;
   }
 
   try {
-    // Use wezterm cli to spawn a new tab
-    const command = new Deno.Command("wezterm", {
-      args: ["cli", "spawn", "--cwd", path],
-      stdout: "inherit",
-      stderr: "inherit",
-    });
+    // Import the WezTerm functions
+    const { createAndActivateTab, isWeztermAvailable } = await import(
+      "../wezterm.ts"
+    );
 
-    await command.output();
-    ctx.logger.info(`Opened worktree at ${path}`);
+    ctx.logger.debug(`Checking WezTerm conditions`);
+    ctx.logger.debug(`isWezterm(): ${isWezterm()}`);
+
+    const weztermAvailable = await isWeztermAvailable();
+    ctx.logger.debug(`isWeztermAvailable(): ${weztermAvailable}`);
+
+    if (isWezterm() && weztermAvailable) {
+      // Get the Git repository root to resolve the path correctly
+      const repoInfo = await detectRepo(ctx, Deno.cwd());
+      const absolutePath = resolve(repoInfo.root, path);
+      ctx.logger.debug(`Creating and activating tab for path: ${path}`);
+      ctx.logger.debug(`Repository root: ${repoInfo.root}`);
+      ctx.logger.debug(`Resolved to absolute path: ${absolutePath}`);
+
+      if (options.dryRun) {
+        ctx.logger.info(
+          `[DRY-RUN] Would execute: wezterm cli spawn --cwd ${absolutePath}`,
+        );
+        ctx.logger.info(
+          `[DRY-RUN] Would then execute: wezterm cli activate-pane --pane-id <pane-id>`,
+        );
+        return;
+      }
+
+      await createAndActivateTab(ctx, absolutePath);
+      ctx.logger.info(`Opened worktree at ${absolutePath}`);
+    } else {
+      ctx.logger.warn("WezTerm not available or not running in WezTerm");
+    }
   } catch (error) {
     ctx.logger.error(`Failed to open worktree: ${error}`);
     throw error;

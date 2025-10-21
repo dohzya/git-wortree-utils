@@ -118,18 +118,31 @@ Open a worktree in a new Wezterm tab.
 
 OPTIONS:
   -h, --help      Show this help message
+  --dry-run       Show what would be executed without actually doing it
 
 EXAMPLES:
   git-worktree-utils open ../feature-work
   git-worktree-utils open /path/to/worktree
+  git-worktree-utils open ../feature-work --dry-run
 `,
 
   execute: async (ctx: Ctx, args: string[]) => {
     const parsed = parseArgs(args, {
-      boolean: ["help"],
+      boolean: ["help", "dry-run"],
       alias: { help: "h" },
       unknown: (arg) => {
         if (arg.startsWith("-") && arg !== "--") {
+          // Allow global options to pass through
+          const globalOptions = [
+            "--debug",
+            "--verbose",
+            "--help",
+            "--version",
+            "--no-wezterm",
+          ];
+          if (globalOptions.includes(arg)) {
+            return true;
+          }
           throw new Error(`Unknown option for open: ${arg}`);
         }
         return true;
@@ -152,7 +165,7 @@ EXAMPLES:
     }
 
     const path = parsed._[0] as string;
-    await openWorktree(ctx, path);
+    await openWorktree(ctx, path, { dryRun: parsed["dry-run"] });
   },
 };
 

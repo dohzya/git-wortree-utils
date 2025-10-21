@@ -27,7 +27,7 @@ import {
 } from "./git.ts";
 import {
   closeCurrentTab,
-  createTab,
+  createAndActivateTab,
   isWezterm,
   isWeztermAvailable,
 } from "./wezterm.ts";
@@ -515,7 +515,7 @@ export async function create(
     isWezterm() &&
     await isWeztermAvailable();
   if (shouldUseWezterm) {
-    await createTab(worktreePath);
+    await createAndActivateTab(ctx, worktreePath);
   }
 
   ctx.logger.info(`Created worktree ${branch} at ${worktreePath}`);
@@ -562,27 +562,58 @@ export async function open(
       throw new Error(`Worktree for branch ${branch} not found`);
     }
   }
+  ctx.logger.debug(
+    `open function - worktree found: ${worktree.branch} at ${worktree.path}`,
+  );
   const currentPath = await getCurrentWorktreePath(Deno.cwd());
+  ctx.logger.debug(`open function - currentPath: ${currentPath}`);
   const beforeOpenEnv = buildEnvVars({
     worktreeInfo: { path: currentPath, branch, isMain: false },
     repoInfo: ctx.repoInfo,
     projectName: ctx.config.projectName,
   });
+  ctx.logger.debug(`open function - beforeOpenEnv built`);
 
   if (ctx.config.hooks["before-open"]) {
+    ctx.logger.debug(`open function - executing before-open hook`);
     await executeHook(
       ctx,
       "before-open",
       ctx.config.hooks["before-open"],
       { env: beforeOpenEnv, cwd: currentPath },
     );
+    ctx.logger.debug(`open function - before-open hook completed`);
+  } else {
+    ctx.logger.debug(`open function - no before-open hook configured`);
   }
+
+  ctx.logger.debug(`open function - checking WezTerm conditions`);
+  ctx.logger.debug(`open function - noWezterm: ${noWezterm}`);
+  ctx.logger.debug(
+    `open function - weztermEnabled: ${ctx.config.weztermEnabled}`,
+  );
+  ctx.logger.debug(`open function - isWezterm(): ${isWezterm()}`);
+
+  const weztermAvailable = await isWeztermAvailable();
+  ctx.logger.debug(`open function - isWeztermAvailable(): ${weztermAvailable}`);
 
   if (
     !noWezterm && ctx.config.weztermEnabled && isWezterm() &&
-    await isWeztermAvailable()
+    weztermAvailable
   ) {
-    await createTab(worktree.path);
+    ctx.logger.debug(`open function - WezTerm conditions met, creating tab`);
+    const absolutePath = resolve(worktree.path);
+    ctx.logger.debug(`open function - worktree.path: ${worktree.path}`);
+    ctx.logger.debug(`open function - absolutePath: ${absolutePath}`);
+    ctx.logger.debug(
+      `open function - calling createAndActivateTab with: ${absolutePath}`,
+    );
+    await createAndActivateTab(ctx, absolutePath);
+    ctx.logger.debug(`open function - createAndActivateTab completed`);
+  } else {
+    ctx.logger.debug(
+      `open function - WezTerm conditions not met, skipping tab creation`,
+    );
   }
   const afterOpenEnv = buildEnvVars({
     worktreeInfo: worktree,

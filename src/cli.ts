@@ -288,6 +288,17 @@ EXAMPLES:
       "--": true,
       unknown: (arg) => {
         if (arg.startsWith("-") && arg !== "--") {
+          // Allow global options to pass through
+          const globalOptions = [
+            "--debug",
+            "--verbose",
+            "--help",
+            "--version",
+            "--no-wezterm",
+          ];
+          if (globalOptions.includes(arg)) {
+            return true;
+          }
           throw new Error(`Unknown option for open: ${arg}`);
         }
         return true;
@@ -1045,7 +1056,7 @@ export async function main(): Promise<void> {
     const globalParsedAfter = parseArgs(commandArgs, {
       boolean: ["help", "version", "verbose", "debug", "no-wezterm"],
       alias: { help: "h", version: "V", verbose: "v" },
-      stopEarly: true,
+      stopEarly: false,
       unknown: (_arg) => {
         return true;
       },
@@ -1060,10 +1071,16 @@ export async function main(): Promise<void> {
         globalParsedAfter["no-wezterm"],
     };
 
-    const filteredCommandArgs = commandArgs.filter((_arg) => {
-      // Only filter out global options that appear before the command
-      // Command-specific options should be preserved
-      return true;
+    const filteredCommandArgs = commandArgs.filter((arg) => {
+      // Filter out global options that appear after the command
+      const globalOptions = [
+        "--debug",
+        "--verbose",
+        "--help",
+        "--version",
+        "--no-wezterm",
+      ];
+      return !globalOptions.includes(arg);
     });
 
     if (globalOptions.debug) {

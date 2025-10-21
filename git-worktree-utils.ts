@@ -5,6 +5,8 @@
 import { parseGlobalOptions, showVersion } from "./src/common/cli.ts";
 import { worktreesCommand } from "./src/worktrees/cli.ts";
 import { createContext } from "./src/ctx.ts";
+import { setup } from "@std/log";
+import { ConsoleHandler } from "@std/log/console-handler";
 
 async function main() {
   const args = Deno.args;
@@ -20,6 +22,33 @@ async function main() {
   if (globalOptions.version) {
     showVersion();
     return;
+  }
+
+  // Configure logging based on global options BEFORE creating context
+  if (globalOptions.debug) {
+    setup({
+      handlers: {
+        console: new ConsoleHandler("DEBUG"),
+      },
+      loggers: {
+        default: {
+          level: "DEBUG",
+          handlers: ["console"],
+        },
+      },
+    });
+  } else if (globalOptions.verbose) {
+    setup({
+      handlers: {
+        console: new ConsoleHandler("INFO"),
+      },
+      loggers: {
+        default: {
+          level: "INFO",
+          handlers: ["console"],
+        },
+      },
+    });
   }
 
   const ctx = createContext(Deno.cwd(), {
