@@ -536,6 +536,58 @@ export async function executeHookScript(
   }
 }
 
+export async function readHookContent(
+  hookName: string,
+  repoInfo: RepoInfo,
+): Promise<string> {
+  const hooksDir = await getHooksDir(repoInfo);
+  const hookPath = join(hooksDir, hookName);
+  const disabledPath = join(hooksDir, `${hookName}.disabled`);
+
+  // Try to read enabled hook first, then disabled
+  try {
+    return await Deno.readTextFile(hookPath);
+  } catch {
+    try {
+      return await Deno.readTextFile(disabledPath);
+    } catch {
+      throw new Error(`Hook ${hookName} not found`);
+    }
+  }
+}
+
+export async function writeHookContent(
+  hookName: string,
+  content: string,
+  repoInfo: RepoInfo,
+): Promise<void> {
+  const hooksDir = await getHooksDir(repoInfo);
+  const hookPath = join(hooksDir, hookName);
+  const disabledPath = join(hooksDir, `${hookName}.disabled`);
+
+  // Determine which file to write to based on what exists
+  const hookFileExists = await hookExists(hookName, repoInfo);
+  const disabledExists = await Deno.stat(disabledPath).then(() => true).catch(
+    () => false,
+  );
+
+  let targetPath: string;
+  if (hookFileExists) {
+    targetPath = hookPath;
+  } else if (disabledExists) {
+    targetPath = disabledPath;
+  } else {
+    targetPath = hookPath; // Default to enabled hook
+  }
+
+  await Deno.writeTextFile(targetPath, content);
+
+  // Make executable if it's the enabled hook
+  if (targetPath === hookPath) {
+    await Deno.chmod(hookPath, 0o755);
+  }
+}
+
 // Generic git worktree command execution
 export async function executeGitWorktreeCommand(
   args: string[],

@@ -4,15 +4,19 @@ import { parseArgs } from "@std/cli/parse-args";
 import { printRaw } from "../common/core.ts";
 import {
   detectRepo,
+  getConfig,
   getCurrentWorktreePath,
   getHooksDir,
 } from "../common/git.ts";
 import {
+  createHook,
   deleteHookSafe,
   disableHookSafe,
+  editHook,
   enableHook,
   executeHookManual,
   getAllHookStatuses,
+  showHook,
 } from "./core.ts";
 import type { Ctx } from "../ctx.ts";
 import type { CliCommand, GlobalOptions } from "../common/cli.ts";
@@ -377,6 +381,221 @@ EXAMPLES:
   },
 };
 
+const showCommand: CliCommand = {
+  usage: () => `
+hooks show <hook-name> [OPTIONS]
+
+Show the content of a hook.
+
+OPTIONS:
+    -h, --help            Show help
+
+EXAMPLES:
+    git-hooks show post-update
+`,
+
+  execute: async (ctx: Ctx, args: string[], _globalOptions: GlobalOptions) => {
+    const parsed = parseArgs(args, {
+      boolean: ["help"],
+      alias: { help: "h" },
+      unknown: (arg) => {
+        if (arg.startsWith("-") && arg !== "--") {
+          // Allow global options to pass through
+          const globalOptions = [
+            "--debug",
+            "--verbose",
+            "--help",
+            "--version",
+            "--no-wezterm",
+          ];
+          if (globalOptions.includes(arg)) {
+            return true;
+          }
+          throw new Error(`Unknown option for hooks show: ${arg}`);
+        }
+        return true;
+      },
+    });
+
+    if (parsed.help) {
+      printRaw(showCommand.usage());
+      return;
+    }
+
+    if (parsed._.length === 0) {
+      throw new Error("hooks show requires exactly one hook name");
+    }
+
+    if (parsed._.length > 1) {
+      throw new Error(
+        "hooks show accepts at most 1 positional argument (hook name)",
+      );
+    }
+
+    const hookName = parsed._[0] as string;
+    const repoInfo = await detectRepo(ctx, Deno.cwd());
+
+    const content = await showHook(hookName, repoInfo);
+
+    // Check if output is going to a terminal
+    const isTTY = Deno.stdout.isTerminal();
+
+    if (isTTY) {
+      // Use pager for terminal output
+      const pager = Deno.env.get("PAGER") ||
+        await getConfig("core.pager", {}, Deno.cwd()) ||
+        await getConfig("hooks.pager", {}, Deno.cwd()) ||
+        "less";
+
+      const command = new Deno.Command(pager, {
+        stdin: "piped",
+        stdout: "inherit",
+        stderr: "inherit",
+      });
+
+      const process = command.spawn();
+      const writer = process.stdin.getWriter();
+      await writer.write(new TextEncoder().encode(content));
+      await writer.close();
+      await process.status;
+    } else {
+      // Direct output for non-terminal
+      printRaw(content);
+    }
+  },
+};
+
+const editCommand: CliCommand = {
+  usage: () => `
+hooks edit <hook-name> [OPTIONS]
+
+Edit a hook using the configured editor.
+
+OPTIONS:
+    -e, --editor <editor> Specify editor to use (overrides config)
+    -h, --help            Show help
+
+EXAMPLES:
+    git-hooks edit post-update
+    git-hooks edit post-update --editor vim
+`,
+
+  execute: async (ctx: Ctx, args: string[], _globalOptions: GlobalOptions) => {
+    const parsed = parseArgs(args, {
+      string: ["editor"],
+      boolean: ["help"],
+      alias: { editor: "e", help: "h" },
+      unknown: (arg) => {
+        if (arg.startsWith("-") && arg !== "--") {
+          // Allow global options to pass through
+          const globalOptions = [
+            "--debug",
+            "--verbose",
+            "--help",
+            "--version",
+            "--no-wezterm",
+          ];
+          if (globalOptions.includes(arg)) {
+            return true;
+          }
+          throw new Error(`Unknown option for hooks edit: ${arg}`);
+        }
+        return true;
+      },
+    });
+
+    if (parsed.help) {
+      printRaw(editCommand.usage());
+      return;
+    }
+
+    if (parsed._.length === 0) {
+      throw new Error("hooks edit requires exactly one hook name");
+    }
+
+    if (parsed._.length > 1) {
+      throw new Error(
+        "hooks edit accepts at most 1 positional argument (hook name)",
+      );
+    }
+
+    const hookName = parsed._[0] as string;
+    const repoInfo = await detectRepo(ctx, Deno.cwd());
+
+    await editHook(ctx, hookName, repoInfo, parsed.editor);
+    ctx.logger.info(`Edited hook ${hookName}`);
+  },
+};
+
+const createCommand: CliCommand = {
+  usage: () => `
+hooks create <hook-name> [OPTIONS]
+
+Create a new hook with a bash shebang.
+
+OPTIONS:
+    -e, --edit            Edit the hook after creation
+    --editor <editor>     Specify editor to use when editing (requires --edit)
+    -f, --force           Force create even if hook already exists
+    -h, --help            Show help
+
+EXAMPLES:
+    git-hooks create post-update
+    git-hooks create post-update --force
+    git-hooks create post-update --edit
+`,
+
+  execute: async (ctx: Ctx, args: string[], _globalOptions: GlobalOptions) => {
+    const parsed = parseArgs(args, {
+      string: ["editor"],
+      boolean: ["force", "edit", "help"],
+      alias: { force: "f", edit: "e", help: "h" },
+      unknown: (arg) => {
+        if (arg.startsWith("-") && arg !== "--") {
+          // Allow global options to pass through
+          const globalOptions = [
+            "--debug",
+            "--verbose",
+            "--help",
+            "--version",
+            "--no-wezterm",
+          ];
+          if (globalOptions.includes(arg)) {
+            return true;
+          }
+          throw new Error(`Unknown option for hooks create: ${arg}`);
+        }
+        return true;
+      },
+    });
+
+    if (parsed.help) {
+      printRaw(createCommand.usage());
+      return;
+    }
+
+    if (parsed._.length === 0) {
+      throw new Error("hooks create requires exactly one hook name");
+    }
+
+    if (parsed._.length > 1) {
+      throw new Error(
+        "hooks create accepts at most 1 positional argument (hook name)",
+      );
+    }
+
+    const hookName = parsed._[0] as string;
+    const repoInfo = await detectRepo(ctx, Deno.cwd());
+
+    await createHook(hookName, repoInfo, parsed.force);
+    ctx.logger.info(`Created hook ${hookName}`);
+
+    if (parsed.edit) {
+      await editHook(ctx, hookName, repoInfo, parsed.editor);
+    }
+  },
+};
+
 const hooksCommand: CliCommand = {
   usage: () => `
 hooks <subcommand>
@@ -385,6 +604,9 @@ Manage git hooks.
 
 SUBCOMMANDS:
     list                   List all hooks
+    show <hook-name>       Show hook content
+    edit <hook-name>       Edit a hook
+    create <hook-name>     Create a new hook
     enable <hook-name>     Enable a hook
     disable <hook-name>    Disable a hook
     delete <hook-name>     Delete a hook
@@ -396,6 +618,9 @@ OPTIONS:
 
 EXAMPLES:
     git-hooks list
+    git-hooks show post-update
+    git-hooks edit post-update
+    git-hooks create post-update
     git-hooks enable post-update
     git-hooks disable post-update
     git-hooks delete post-update
@@ -418,7 +643,7 @@ EXAMPLES:
 
     if (parsed._.length === 0) {
       throw new Error(
-        "hooks requires a subcommand (list, enable, disable, delete, execute)",
+        "hooks requires a subcommand (list, show, edit, create, enable, disable, delete, execute)",
       );
     }
 
@@ -428,6 +653,15 @@ EXAMPLES:
     switch (subcommand) {
       case "list":
         await listCommand.execute(ctx, subcommandArgs, _globalOptions);
+        break;
+      case "show":
+        await showCommand.execute(ctx, subcommandArgs, _globalOptions);
+        break;
+      case "edit":
+        await editCommand.execute(ctx, subcommandArgs, _globalOptions);
+        break;
+      case "create":
+        await createCommand.execute(ctx, subcommandArgs, _globalOptions);
         break;
       case "enable":
         await enableCommand.execute(ctx, subcommandArgs, _globalOptions);
@@ -456,6 +690,9 @@ EXAMPLES:
           const helpSubcommand = subcommandArgs[0];
           const hooksSubcommands: Record<string, CliCommand> = {
             list: listCommand,
+            show: showCommand,
+            edit: editCommand,
+            create: createCommand,
             enable: enableCommand,
             disable: disableCommand,
             delete: deleteCommand,
@@ -465,7 +702,7 @@ EXAMPLES:
           const subcommand = hooksSubcommands[helpSubcommand];
           if (!subcommand) {
             throw new Error(
-              `Unknown hooks subcommand: ${helpSubcommand}. Valid subcommands are: list, enable, disable, delete, execute`,
+              `Unknown hooks subcommand: ${helpSubcommand}. Valid subcommands are: list, show, edit, create, enable, disable, delete, execute`,
             );
           }
 
@@ -474,7 +711,7 @@ EXAMPLES:
         break;
       default:
         throw new Error(
-          `Unknown hooks subcommand: ${subcommand}. Valid subcommands are: list, enable, disable, delete, execute, help`,
+          `Unknown hooks subcommand: ${subcommand}. Valid subcommands are: list, show, edit, create, enable, disable, delete, execute, help`,
         );
     }
   },

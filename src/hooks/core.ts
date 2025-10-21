@@ -7,13 +7,17 @@ import {
   disableHook,
   enableHookFromSample,
   executeHookScript,
+  getConfig,
   getHooksDir,
   hookIsExecutable,
   listHooks,
   listHookSamples,
+  readHookContent,
+  writeHookContent,
 } from "../common/git.ts";
 import { buildHookEnvVars } from "../common/core.ts";
 import type { WorktreeInfo } from "../common/git.ts";
+import type { Ctx } from "../ctx.ts";
 
 export interface HookStatus {
   name: string;
@@ -205,4 +209,104 @@ export async function executeHookManual(
   });
 
   await executeHookScript(hookName, cwd, env, repoInfo);
+}
+
+export async function showHook(
+  hookName: string,
+  repoInfo: RepoInfo,
+): Promise<string> {
+  return await readHookContent(hookName, repoInfo);
+}
+
+export async function editHook(
+  _ctx: Ctx,
+  hookName: string,
+  repoInfo: RepoInfo,
+  editor?: string,
+): Promise<void> {
+  // Get editor from parameter, config, or environment
+  let editorCmd = editor;
+  if (!editorCmd) {
+    editorCmd = await getConfig("hooks.editor", {}, Deno.cwd());
+  }
+  if (!editorCmd) {
+    editorCmd = await getConfig("core.editor", {}, Deno.cwd());
+  }
+  if (!editorCmd) {
+    editorCmd = Deno.env.get("EDITOR");
+  }
+  if (!editorCmd) {
+    throw new Error(
+      "No editor configured. Set hooks.editor, core.editor, or $EDITOR",
+    );
+  }
+
+  // Read current content
+  const currentContent = await readHookContent(hookName, repoInfo);
+
+  // Create temporary file
+  const tempFile = await Deno.makeTempFile({ suffix: `.${hookName}` });
+  try {
+    // Write current content to temp file
+    await Deno.writeTextFile(tempFile, currentContent);
+
+    // Launch editor - handle commands with arguments like "code --wait"
+    const commandParts = editorCmd.split(/\s+/);
+    const program = commandParts[0];
+    const args = commandParts.slice(1).concat([tempFile]);
+
+    const command = new Deno.Command(program, {
+      args,
+      stdin: "inherit",
+      stdout: "inherit",
+      stderr: "inherit",
+    });
+
+    const result = await command.output();
+    if (result.code !== 0) {
+      throw new Error(`Editor exited with code ${result.code}`);
+    }
+
+    // Read modified content
+    const modifiedContent = await Deno.readTextFile(tempFile);
+
+    // Write back to hook
+    await writeHookContent(hookName, modifiedContent, repoInfo);
+  } finally {
+    // Clean up temp file
+    try {
+      await Deno.remove(tempFile);
+    } catch {
+      // Ignore cleanup errors
+    }
+  }
+}
+
+export async function createHook(
+  hookName: string,
+  repoInfo: RepoInfo,
+  force = false,
+): Promise<void> {
+  const hooksDir = await getHooksDir(repoInfo);
+  const hookPath = join(hooksDir, hookName);
+  const disabledPath = join(hooksDir, `${hookName}.disabled`);
+
+  // Check if hook already exists
+  const hookExists = await Deno.stat(hookPath).then(() => true).catch(() =>
+    false
+  );
+  const disabledExists = await Deno.stat(disabledPath).then(() => true).catch(
+    () => false,
+  );
+
+  if ((hookExists || disabledExists) && !force) {
+    throw new Error(
+      `Hook ${hookName} already exists. Use --force to overwrite.`,
+    );
+  }
+
+  // Create hook with shebang
+  const content = "#!/bin/sh\n\n";
+  await Deno.writeTextFile(hookPath, content);
+  await Deno.chmod(hookPath, 0o755);
 }
