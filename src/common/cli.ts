@@ -40,13 +40,16 @@ export function parseGlobalOptions(args: string[]): {
     },
   });
 
+  // Check for --debug anywhere in the args
+  const hasDebug = args.includes("--debug");
+
   return {
     args: parsed._.map(String),
     globalOptions: {
       help: parsed.help || false,
       version: parsed.version || false,
       verbose: parsed.verbose || false,
-      debug: parsed.debug || false,
+      debug: parsed.debug || hasDebug,
     },
   };
 }

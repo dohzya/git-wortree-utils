@@ -15,6 +15,7 @@ export interface RepoInfo {
   readonly mainPath: string;
   readonly isBare: boolean;
   readonly mainBranch: string;
+  readonly isWorktreeOfBare: boolean;
 }
 
 interface GetConfigOptions {
@@ -289,6 +290,7 @@ export async function detectRepo(ctx: Ctx, cwd: string): Promise<RepoInfo> {
     mainPath,
     isBare,
     mainBranch,
+    isWorktreeOfBare,
   };
 }
 
@@ -369,6 +371,9 @@ export async function deleteBranch(branch: string, cwd: string): Promise<void> {
 export function getHooksDir(repoInfo: RepoInfo): string {
   if (repoInfo.isBare) {
     // For bare repos, hooks are in <root>/bare.git/hooks/
+    return join(repoInfo.root, "bare.git", "hooks");
+  } else if (repoInfo.isWorktreeOfBare) {
+    // For worktrees of bare repos, hooks are in the bare repo
     return join(repoInfo.root, "bare.git", "hooks");
   } else {
     // For regular repos, hooks are in <main-path>/.git/hooks/

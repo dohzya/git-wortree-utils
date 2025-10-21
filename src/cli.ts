@@ -28,6 +28,7 @@ import type { Ctx } from "./ctx.ts";
 import { createContext, withConfig, withRepoInfo } from "./ctx.ts";
 import { loadConfig } from "./core.ts";
 import { detectRepo } from "./git.ts";
+import { hooksCommand as gitHooksCommand } from "./hooks/cli.ts";
 
 interface GlobalOptions {
   readonly help?: boolean;
@@ -931,6 +932,7 @@ const commands: Record<string, CliCommand> = {
   create: createCommand,
   delete: removeCommand,
   env: envCommand,
+  "git-hooks": gitHooksCommand,
   help: helpCommand,
   hooks: hooksCommand,
   list: listCommand,

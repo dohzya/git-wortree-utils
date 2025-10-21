@@ -2,7 +2,11 @@
 
 import { parseArgs } from "@std/cli/parse-args";
 import { printRaw } from "../common/core.ts";
-import { detectRepo, getCurrentWorktreePath } from "../common/git.ts";
+import {
+  detectRepo,
+  getCurrentWorktreePath,
+  getHooksDir,
+} from "../common/git.ts";
 import {
   deleteHookSafe,
   disableHookSafe,
@@ -31,12 +35,23 @@ EXAMPLES:
     git-hooks list --sample --disabled
 `,
 
-  execute: async (ctx: Ctx, args: string[]) => {
+  execute: async (ctx: Ctx, args: string[], _globalOptions: GlobalOptions) => {
     const parsed = parseArgs(args, {
       boolean: ["sample", "enabled", "disabled", "help"],
       alias: { help: "h" },
       unknown: (arg) => {
         if (arg.startsWith("-") && arg !== "--") {
+          // Allow global options to pass through
+          const globalOptions = [
+            "--debug",
+            "--verbose",
+            "--help",
+            "--version",
+            "--no-wezterm",
+          ];
+          if (globalOptions.includes(arg)) {
+            return true;
+          }
           throw new Error(`Unknown option for hooks list: ${arg}`);
         }
         return true;
@@ -49,7 +64,18 @@ EXAMPLES:
     }
 
     const repoInfo = await detectRepo(ctx, Deno.cwd());
+    ctx.logger.debug(`Detected repo: ${repoInfo.root}`);
+    ctx.logger.debug(`Hooks directory: ${getHooksDir(repoInfo)}`);
+
     const statuses = await getAllHookStatuses(repoInfo);
+    ctx.logger.debug(`Found ${statuses.length} hook statuses`);
+
+    // Debug each hook status
+    for (const status of statuses) {
+      ctx.logger.debug(
+        `Hook ${status.name}: enabled=${status.enabled}, disabled=${status.disabled}, conflicted=${status.conflicted}, hasSample=${status.hasSample}`,
+      );
+    }
 
     let filteredStatuses = statuses;
 
@@ -68,17 +94,19 @@ EXAMPLES:
     }
 
     if (filteredStatuses.length === 0) {
-      ctx.logger.info("No hooks found");
+      printRaw("No hooks found");
       return;
     }
 
-    ctx.logger.info("Hooks:");
+    printRaw("Hooks:");
     for (const status of filteredStatuses) {
-      let state = "unknown";
+      let state = "available";
       if (status.enabled) {
         state = "enabled";
       } else if (status.disabled) {
         state = "disabled";
+      } else if (status.hasSample) {
+        state = "sample-only";
       }
 
       if (status.conflicted) {
@@ -86,7 +114,7 @@ EXAMPLES:
       }
 
       const sample = status.hasSample ? " [sample]" : "";
-      ctx.logger.info(`  ${status.name}: ${state}${sample}`);
+      printRaw(`  ${status.name}: ${state}${sample}`);
     }
   },
 };
@@ -112,6 +140,17 @@ EXAMPLES:
       alias: { force: "f", help: "h" },
       unknown: (arg) => {
         if (arg.startsWith("-") && arg !== "--") {
+          // Allow global options to pass through
+          const globalOptions = [
+            "--debug",
+            "--verbose",
+            "--help",
+            "--version",
+            "--no-wezterm",
+          ];
+          if (globalOptions.includes(arg)) {
+            return true;
+          }
           throw new Error(`Unknown option for hooks enable: ${arg}`);
         }
         return true;
@@ -162,6 +201,17 @@ EXAMPLES:
       alias: { force: "f", help: "h" },
       unknown: (arg) => {
         if (arg.startsWith("-") && arg !== "--") {
+          // Allow global options to pass through
+          const globalOptions = [
+            "--debug",
+            "--verbose",
+            "--help",
+            "--version",
+            "--no-wezterm",
+          ];
+          if (globalOptions.includes(arg)) {
+            return true;
+          }
           throw new Error(`Unknown option for hooks disable: ${arg}`);
         }
         return true;
@@ -212,6 +262,17 @@ EXAMPLES:
       alias: { force: "f", help: "h" },
       unknown: (arg) => {
         if (arg.startsWith("-") && arg !== "--") {
+          // Allow global options to pass through
+          const globalOptions = [
+            "--debug",
+            "--verbose",
+            "--help",
+            "--version",
+            "--no-wezterm",
+          ];
+          if (globalOptions.includes(arg)) {
+            return true;
+          }
           throw new Error(`Unknown option for hooks delete: ${arg}`);
         }
         return true;
@@ -262,6 +323,17 @@ EXAMPLES:
       alias: { force: "f", help: "h" },
       unknown: (arg) => {
         if (arg.startsWith("-") && arg !== "--") {
+          // Allow global options to pass through
+          const globalOptions = [
+            "--debug",
+            "--verbose",
+            "--help",
+            "--version",
+            "--no-wezterm",
+          ];
+          if (globalOptions.includes(arg)) {
+            return true;
+          }
           throw new Error(`Unknown option for hooks execute: ${arg}`);
         }
         return true;
@@ -330,7 +402,7 @@ EXAMPLES:
     git-hooks execute post-update
 `,
 
-  execute: async (ctx: Ctx, args: string[], globalOptions: GlobalOptions) => {
+  execute: async (ctx: Ctx, args: string[], _globalOptions: GlobalOptions) => {
     const parsed = parseArgs(args, {
       boolean: ["help"],
       stopEarly: true,
@@ -339,7 +411,7 @@ EXAMPLES:
       },
     });
 
-    if (globalOptions.help || parsed.help) {
+    if (_globalOptions.help || parsed.help) {
       printRaw(hooksCommand.usage());
       return;
     }
@@ -355,26 +427,26 @@ EXAMPLES:
 
     switch (subcommand) {
       case "list":
-        await listCommand.execute(ctx, subcommandArgs, globalOptions);
+        await listCommand.execute(ctx, subcommandArgs, _globalOptions);
         break;
       case "enable":
-        await enableCommand.execute(ctx, subcommandArgs, globalOptions);
+        await enableCommand.execute(ctx, subcommandArgs, _globalOptions);
         break;
       case "disable":
         await disableCommand.execute(
           ctx,
           subcommandArgs,
-          globalOptions,
+          _globalOptions,
         );
         break;
       case "delete":
-        await deleteCommand.execute(ctx, subcommandArgs, globalOptions);
+        await deleteCommand.execute(ctx, subcommandArgs, _globalOptions);
         break;
       case "execute":
         await executeCommand.execute(
           ctx,
           subcommandArgs,
-          globalOptions,
+          _globalOptions,
         );
         break;
       case "help":
