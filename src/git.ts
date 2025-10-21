@@ -148,12 +148,16 @@ export async function createWorktree(
   ctx.logger.debug(`Executing: git ${args.join(" ")}`);
 
   try {
-    const result = await $`git ${args}`.quiet().cwd(cwd);
+    const result = await $`git ${args}`.stdout("piped").cwd(cwd);
     ctx.logger.debug(`Git output: ${result.stdout.trim()}`);
     return result.stdout.trim();
   } catch (error) {
     ctx.logger.error(`Git command failed: ${error}`);
     ctx.logger.error(`Command: git ${args.join(" ")}`);
+    // Try to get stderr from the error if available
+    if (error instanceof Error && "stderr" in error) {
+      ctx.logger.error(`Git stderr: ${(error as { stderr: string }).stderr}`);
+    }
     throw error;
   }
 }

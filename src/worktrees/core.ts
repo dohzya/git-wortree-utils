@@ -70,6 +70,17 @@ export async function addWorktree(
     ? resolve(path)
     : await calculateWorktreePath(branch, repoInfo);
 
+  // Check if worktree already exists
+  const existingWorktrees = await getWorktrees(ctx, Deno.cwd());
+  const existingWorktree = existingWorktrees.find((wt) =>
+    wt.path === worktreePath
+  );
+  if (existingWorktree && !force) {
+    throw new Error(
+      `Worktree already exists at ${worktreePath} for branch ${existingWorktree.branch}. Use --force to overwrite.`,
+    );
+  }
+
   const currentPath = await getCurrentWorktreePath(repoInfo.mainPath);
 
   // Execute pre-add-worktree hook
