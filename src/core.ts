@@ -791,8 +791,11 @@ export async function listHooks(
         ctx.logger.info("No hooks configured");
       } else {
         ctx.logger.info("Configured hooks:");
+        const hookNames = Object.keys(configuredHooks);
+        const maxNameWidth = Math.max(...hookNames.map((name) => name.length));
         for (const [hookName, command] of Object.entries(configuredHooks)) {
-          ctx.logger.info(`  ${hookName}: ${command}`);
+          const paddedName = hookName.padEnd(maxNameWidth);
+          ctx.logger.info(`  ${paddedName} ${command}`);
         }
       }
     }
@@ -801,9 +804,12 @@ export async function listHooks(
       ctx.logger.info(JSON.stringify(hooks, null, 2));
     } else {
       ctx.logger.info("Hooks:");
+      const hookNames = Object.keys(hooks);
+      const maxNameWidth = Math.max(...hookNames.map((name) => name.length));
       for (const [hookName, command] of Object.entries(hooks)) {
         const status = command || "Not configured";
-        ctx.logger.info(`  ${hookName}: ${status}`);
+        const paddedName = hookName.padEnd(maxNameWidth);
+        ctx.logger.info(`  ${paddedName} ${status}`);
       }
     }
   }

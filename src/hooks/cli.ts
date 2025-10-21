@@ -103,6 +103,12 @@ EXAMPLES:
     }
 
     printRaw("Hooks:");
+
+    // Calculate maximum hook name width for alignment
+    const maxNameWidth = Math.max(
+      ...filteredStatuses.map((s) => s.name.length),
+    );
+
     for (const status of filteredStatuses) {
       let state = "available";
       if (status.enabled) {
@@ -117,8 +123,8 @@ EXAMPLES:
         state += " (conflicted)";
       }
 
-      const sample = status.hasSample ? " [sample]" : "";
-      printRaw(`  ${status.name}: ${state}${sample}`);
+      const paddedName = status.name.padEnd(maxNameWidth);
+      printRaw(`  ${paddedName} ${state}`);
     }
   },
 };
