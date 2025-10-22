@@ -6,7 +6,7 @@ import { printRaw } from "./core.ts";
 export interface CliCommand {
   usage: () => string;
   execute: (
-    ctx: import("../ctx.ts").Ctx,
+    ctx: import("./ctx.ts").Ctx,
     args: string[],
     globalOptions: GlobalOptions,
   ) => Promise<void>;

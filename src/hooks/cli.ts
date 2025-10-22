@@ -18,7 +18,7 @@ import {
   getAllHookStatuses,
   showHook,
 } from "./core.ts";
-import type { Ctx } from "../ctx.ts";
+import type { Ctx } from "../common/ctx.ts";
 import type { CliCommand, GlobalOptions } from "../common/cli.ts";
 
 const listCommand: CliCommand = {

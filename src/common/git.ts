@@ -2,7 +2,7 @@
 
 import { $ } from "dax";
 import { basename, dirname, join, resolve } from "@std/path";
-import type { Ctx } from "../ctx.ts";
+import type { Ctx } from "./ctx.ts";
 
 export interface WorktreeInfo {
   path: string;

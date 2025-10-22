@@ -4,11 +4,11 @@
 
 import { parseGlobalOptions, showVersion } from "./src/common/cli.ts";
 import { worktreesCommand } from "./src/worktrees/cli.ts";
-import { createContext } from "./src/ctx.ts";
+import { createContext } from "./src/common/ctx.ts";
 import { setup } from "@std/log";
 import { ConsoleHandler } from "@std/log/console-handler";
 
-async function main() {
+export async function main() {
   const args = Deno.args;
 
   if (args.length === 0) {

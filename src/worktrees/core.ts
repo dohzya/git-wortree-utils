@@ -1,7 +1,7 @@
 // Copyright 2024 git-worktree-utils authors. All rights reserved. MIT license.
 
 import { join, relative, resolve } from "@std/path";
-import type { Ctx } from "../ctx.ts";
+import type { Ctx } from "../common/ctx.ts";
 import {
   branchExists,
   createWorktree,
@@ -159,7 +159,7 @@ export async function openWorktree(
   ctx.logger.debug(`Opening worktree at: ${path}`);
 
   // Check if we're in Wezterm
-  const { isWezterm } = await import("../wezterm.ts");
+  const { isWezterm } = await import("../common/wezterm.ts");
   if (!isWezterm()) {
     ctx.logger.warn("Opening worktrees is only supported in Wezterm");
     return;
@@ -168,7 +168,7 @@ export async function openWorktree(
   try {
     // Import the WezTerm functions
     const { createAndActivateTab, isWeztermAvailable } = await import(
-      "../wezterm.ts"
+      "../common/wezterm.ts"
     );
 
     ctx.logger.debug(`Checking WezTerm conditions`);

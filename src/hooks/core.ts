@@ -17,7 +17,7 @@ import {
 } from "../common/git.ts";
 import { buildHookEnvVars } from "../common/core.ts";
 import type { WorktreeInfo } from "../common/git.ts";
-import type { Ctx } from "../ctx.ts";
+import type { Ctx } from "../common/ctx.ts";
 
 export interface HookStatus {
   name: string;

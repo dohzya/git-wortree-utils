@@ -2,7 +2,6 @@
 
 import { getLogger, Logger } from "@std/log";
 import type { RepoInfo } from "./git.ts";
-import type { Config } from "./core.ts";
 
 export interface Ctx {
   readonly pwd: string;
@@ -14,10 +13,6 @@ export interface Ctx {
 
 export interface WithRepoInfo {
   readonly repoInfo: RepoInfo;
-}
-
-export interface WithConfig {
-  readonly config: Config;
 }
 
 export function createContext(
@@ -45,15 +40,5 @@ export function withRepoInfo<T extends Ctx>(
   return {
     ...ctx,
     repoInfo,
-  };
-}
-
-export function withConfig<T extends Ctx>(
-  ctx: T,
-  config: Config,
-): T & WithConfig {
-  return {
-    ...ctx,
-    config,
   };
 }
